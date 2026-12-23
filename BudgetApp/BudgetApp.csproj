@@ -4,42 +4,26 @@
         <TargetFramework>net9.0</TargetFramework>
         <Nullable>enable</Nullable>
         <ImplicitUsings>enable</ImplicitUsings>
+
+        <!-- WinExe = no black console window when the app is opened -->
+        <OutputType>WinExe</OutputType>
+        <!-- The published program is BudgetTracker.exe; namespaces stay the same -->
+        <AssemblyName>BudgetTracker</AssemblyName>
+        <RootNamespace>BudgetApp</RootNamespace>
+
+        <!-- Keep the React source and the published output out of the C# build -->
+        <DefaultItemExcludes>$(DefaultItemExcludes);Budget_App_Frontend/**;Budget_App_Backend/obj/**;Budget_App_Backend/bin/**;publish/**</DefaultItemExcludes>
     </PropertyGroup>
 
     <ItemGroup>
-      <PackageReference Include="Dapper" Version="2.1.79" />
-      <PackageReference Include="Npgsql" Version="10.0.2" />
+        <PackageReference Include="Dapper" Version="2.1.79" />
+        <PackageReference Include="Microsoft.Data.Sqlite" Version="9.0.23" />
+        <PackageReference Include="Photino.NET" Version="4.0.16" />
     </ItemGroup>
 
+    <!-- Never ship local dev settings (they can hold passwords) in a copy you share -->
     <ItemGroup>
-      <None Remove="Properties\launchSettings.json" />
-      <None Include="Budget_App_Backend\Properties\launchSettings.json" />
-    </ItemGroup>
-
-    <ItemGroup>
-      <AdditionalFiles Include="Budget_App_Backend\Views\Budget\Index.cshtml" />
-      <AdditionalFiles Include="Budget_App_Backend\Views\Budget\Privacy.cshtml" />
-      <AdditionalFiles Include="Budget_App_Backend\Views\Shared\Error.cshtml" />
-      <AdditionalFiles Include="Budget_App_Backend\Views\Shared\_Layout.cshtml" />
-      <AdditionalFiles Include="Budget_App_Backend\Views\Shared\_ValidationScriptsPartial.cshtml" />
-      <AdditionalFiles Include="Budget_App_Backend\Views\_ViewImports.cshtml" />
-      <AdditionalFiles Include="Budget_App_Backend\Views\_ViewStart.cshtml" />
-    </ItemGroup>
-
-    <ItemGroup>
-      <_ContentIncludedByDefault Remove="Budget_App_Backend\obj\BudgetApp.csproj.nuget.dgspec.json" />
-      <_ContentIncludedByDefault Remove="Budget_App_Backend\obj\Debug\net9.0\BudgetApp.sourcelink.json" />
-      <_ContentIncludedByDefault Remove="Budget_App_Backend\obj\Debug\net9.0\rbcswa.dswa.cache.json" />
-      <_ContentIncludedByDefault Remove="Budget_App_Backend\obj\Debug\net9.0\rjimswa.dswa.cache.json" />
-      <_ContentIncludedByDefault Remove="Budget_App_Backend\obj\Debug\net9.0\rjsmcshtml.dswa.cache.json" />
-      <_ContentIncludedByDefault Remove="Budget_App_Backend\obj\Debug\net9.0\rjsmrazor.dswa.cache.json" />
-      <_ContentIncludedByDefault Remove="Budget_App_Backend\obj\Debug\net9.0\rpswa.dswa.cache.json" />
-      <_ContentIncludedByDefault Remove="Budget_App_Backend\obj\Debug\net9.0\staticwebassets.build.endpoints.json" />
-      <_ContentIncludedByDefault Remove="Budget_App_Backend\obj\Debug\net9.0\staticwebassets.build.json" />
-      <_ContentIncludedByDefault Remove="Budget_App_Backend\obj\Debug\net9.0\staticwebassets.development.json" />
-      <_ContentIncludedByDefault Remove="Budget_App_Backend\obj\project.assets.json" />
-      <_ContentIncludedByDefault Remove="Budget_App_Backend\obj\project.packagespec.json" />
-      <_ContentIncludedByDefault Remove="Budget_App_Backend\obj\WebApplication1.csproj.nuget.dgspec.json" />
+        <Content Update="**/appsettings.Development.json" CopyToPublishDirectory="Never" />
     </ItemGroup>
 
 </Project>
