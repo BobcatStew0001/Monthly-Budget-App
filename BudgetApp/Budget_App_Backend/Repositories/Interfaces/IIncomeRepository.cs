@@ -4,9 +4,9 @@ namespace BudgetApp.Repositories;
 
 public interface IIncomeRepository
 {
-    Income CreateIncome(Income income);
-    Income GetIncome(int id);
-    IEnumerable<Income> GetAllIncome();
-    Income UpdateIncome(Income income);
-    void DeleteIncome(int id);
+    Income CreateIncome(Income income, int userId);
+    Income? GetIncome(int id, int userId);
+    IEnumerable<Income> GetAllIncome(int userId);
+    Income? UpdateIncome(Income income, int userId);
+    void DeleteIncome(int id, int userId);
 }

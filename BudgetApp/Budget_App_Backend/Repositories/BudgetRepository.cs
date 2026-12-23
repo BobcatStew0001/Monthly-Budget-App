@@ -10,24 +10,24 @@ public class BudgetRepository : IBudgetRepository
     {
         _connection = connection;
     }
-    public decimal TotalIncome()
+    public decimal TotalIncome(int userId)
     {
-        return _connection.ExecuteScalar<decimal>("SELECT SUM(amount) FROM incomes");
+        return _connection.ExecuteScalar<decimal>("SELECT COALESCE(SUM(amount), 0) FROM incomes WHERE user_id=@UserId", new { UserId = userId });
     }
 
-    public decimal TotalExpense()
+    public decimal TotalExpense(int userId)
     {
-        return _connection.ExecuteScalar<decimal>("SELECT SUM(amount) FROM expenses"); 
+        return _connection.ExecuteScalar<decimal>("SELECT COALESCE(SUM(amount), 0) FROM expenses WHERE user_id=@UserId", new { UserId = userId });
     }
 
-    public decimal TotalSavings()
+    public decimal TotalSavings(int userId)
     {
-        return _connection.ExecuteScalar<decimal>("SELECT SUM(amount) FROM savings"); 
+        return _connection.ExecuteScalar<decimal>("SELECT COALESCE(SUM(amount), 0) FROM savings WHERE user_id=@UserId", new { UserId = userId });
 
     }
 
-    public decimal Balance()
+    public decimal Balance(int userId)
     {
-        return TotalIncome() - TotalExpense() - TotalSavings();
+        return TotalIncome(userId) - TotalExpense(userId) - TotalSavings(userId);
     }
 }

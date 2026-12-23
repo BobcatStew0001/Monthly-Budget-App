@@ -1,6 +1,9 @@
 using System.Data;
+using BudgetApp.Budget_App_Backend.Models;
 using BudgetApp.Data;
 using BudgetApp.Repositories;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.Sqlite;
 using Photino.NET;
 
@@ -77,12 +80,41 @@ public static class Program
         builder.Services.AddScoped<IExpenseRepository, ExpenseRepository>();
         builder.Services.AddScoped<ISavingRepository, SavingRepository>();
         builder.Services.AddScoped<IBudgetRepository, BudgetRepository>();
+        builder.Services.AddScoped<IUserRepository, UserRepository>();
+        builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
+
+        // Logins use a cookie the browser sends with every /api call.
+        builder.Services
+            .AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+            .AddCookie(options =>
+            {
+                options.Cookie.Name = "BudgetTracker.Auth";
+                options.Cookie.HttpOnly = true;                    // page scripts can't read it
+                options.Cookie.SameSite = SameSiteMode.Strict;     // other websites can't use it
+                options.ExpireTimeSpan = TimeSpan.FromHours(8);
+                options.SlidingExpiration = true;
+
+                // This is an API, so answer 401/403 instead of redirecting to an MVC login page.
+                options.Events.OnRedirectToLogin = context =>
+                {
+                    context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                    return Task.CompletedTask;
+                };
+                options.Events.OnRedirectToAccessDenied = context =>
+                {
+                    context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                    return Task.CompletedTask;
+                };
+            });
+        builder.Services.AddAuthorization();
 
         var app = builder.Build();
 
         app.UseDefaultFiles(); // "/" -> index.html
         app.UseStaticFiles();  // the built React files in wwwroot
         app.UseRouting();
+        app.UseAuthentication(); // reads the cookie: who is this?
+        app.UseAuthorization();  // enforces [Authorize]: are they allowed?
         app.MapControllers();
         app.MapFallbackToFile("index.html"); // lets React Router handle /income, /expenses...
 

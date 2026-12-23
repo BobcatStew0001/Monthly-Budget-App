@@ -1,8 +1,10 @@
 using BudgetApp.Repositories;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace BudgetApp.Controllers;
 [ApiController]
+[Authorize]
 [Route("api/[controller]")]
 
 public class BudgetController : ControllerBase
@@ -20,11 +22,12 @@ public class BudgetController : ControllerBase
     [HttpGet]
     public IActionResult GetBudgetSummary()
     {
-        var totalIncome = _budgetRepository.TotalIncome();
-        var totalExpense = _budgetRepository.TotalExpense();
-        var totalSavings = _budgetRepository.TotalSavings();
-        var balance = _budgetRepository.Balance();
-        return balance == null ? NotFound() : Ok(new {totalIncome, totalExpense, totalSavings, balance});
+        int userId = User.GetUserId();
+        var totalIncome = _budgetRepository.TotalIncome(userId);
+        var totalExpense = _budgetRepository.TotalExpense(userId);
+        var totalSavings = _budgetRepository.TotalSavings(userId);
+        var balance = _budgetRepository.Balance(userId);
+        return Ok(new {totalIncome, totalExpense, totalSavings, balance});
     }
 
    
