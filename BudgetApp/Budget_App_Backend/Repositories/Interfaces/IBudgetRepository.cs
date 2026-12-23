@@ -2,9 +2,9 @@
 
 public interface IBudgetRepository
 {
-    decimal TotalIncome();
-    decimal TotalExpense(); 
-    decimal TotalSavings();
-    decimal Balance();
+    decimal TotalIncome(int userId);
+    decimal TotalExpense(int userId);
+    decimal TotalSavings(int userId);
+    decimal Balance(int userId);
     
 }

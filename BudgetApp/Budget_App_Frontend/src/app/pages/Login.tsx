@@ -4,16 +4,44 @@ import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { DollarSign, Wallet } from 'lucide-react';
+import { login, register } from '../../services/loginService';
 
 export function Login() {
-  const [email, setEmail] = useState('');
+  // false = "Sign In" form, true = "New user" form
+  const [isNewUser, setIsNewUser] = useState(false);
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [error, setError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const navigate = useNavigate();
 
-  const handleLogin = (e: React.FormEvent) => {
+  const switchMode = () => {
+    setIsNewUser(!isNewUser);
+    setError('');
+    setPassword('');
+    setConfirmPassword('');
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    // Mock login - redirect to overview
-    navigate('/');
+    setError('');
+
+    if (isNewUser && password !== confirmPassword) {
+      setError('Passwords do not match.');
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const request = { username, password };
+      await (isNewUser ? register(request) : login(request));
+      navigate('/');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Something went wrong.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -47,19 +75,24 @@ export function Login() {
             Manage your finances with style
           </p>
 
-          <form onSubmit={handleLogin} className="space-y-6">
+          <form onSubmit={handleSubmit} className="space-y-6">
             <div className="space-y-2">
-              <Label htmlFor="email" className="text-gray-700">
-                Email
+              <Label htmlFor="username" className="text-gray-700">
+                Username
               </Label>
               <Input
-                id="email"
-                type="email"
-                placeholder="you@example.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                id="username"
+                type="text"
+                placeholder="your_username"
+                autoComplete="username"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
                 className="bg-white/50 border-gray-200 focus:border-cyan-500 focus:ring-cyan-500"
                 required
+                minLength={3}
+                maxLength={30}
+                pattern="[A-Za-z0-9_]+"
+                title="Letters, numbers, and underscores only"
               />
             </div>
 
@@ -71,34 +104,60 @@ export function Login() {
                 id="password"
                 type="password"
                 placeholder="••••••••"
+                autoComplete={isNewUser ? 'new-password' : 'current-password'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="bg-white/50 border-gray-200 focus:border-cyan-500 focus:ring-cyan-500"
                 required
+                minLength={isNewUser ? 8 : undefined}
               />
             </div>
 
+            {isNewUser && (
+              <div className="space-y-2">
+                <Label htmlFor="confirmPassword" className="text-gray-700">
+                  Confirm Password
+                </Label>
+                <Input
+                  id="confirmPassword"
+                  type="password"
+                  placeholder="••••••••"
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  className="bg-white/50 border-gray-200 focus:border-cyan-500 focus:ring-cyan-500"
+                  required
+                />
+                <p className="text-xs text-gray-500">At least 8 characters. There is no password reset, so keep it somewhere safe.</p>
+              </div>
+            )}
+
+            {error && (
+              <p role="alert" className="text-sm text-red-600 text-center">
+                {error}
+              </p>
+            )}
+
             <Button
               type="submit"
+              disabled={isSubmitting}
               className="w-full bg-gradient-to-r from-cyan-500 to-purple-600 hover:from-cyan-600 hover:to-purple-700 text-white shadow-lg"
               size="lg"
             >
-              Sign In
+              {isSubmitting ? 'Please wait...' : isNewUser ? 'Create Account' : 'Sign In'}
             </Button>
           </form>
 
-          <div className="mt-6 text-center">
-            <a href="#" className="text-sm text-purple-600 hover:text-purple-700 font-medium">
-              Forgot password?
-            </a>
-          </div>
-
           <div className="mt-6 pt-6 border-t border-gray-200 text-center">
             <p className="text-sm text-gray-600">
-              Don't have an account?{' '}
-              <a href="#" className="text-purple-600 hover:text-purple-700 font-medium">
-                Sign up
-              </a>
+              {isNewUser ? 'Already have an account?' : 'New user?'}{' '}
+              <button
+                type="button"
+                onClick={switchMode}
+                className="text-purple-600 hover:text-purple-700 font-medium"
+              >
+                {isNewUser ? 'Sign in' : 'Create an account'}
+              </button>
             </p>
           </div>
         </div>

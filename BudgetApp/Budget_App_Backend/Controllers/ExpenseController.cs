@@ -1,10 +1,12 @@
 ﻿using BudgetApp.Budget_App_Backend.Models;
 using BudgetApp.Repositories;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 
 namespace BudgetApp.Controllers;
 [ApiController]
+[Authorize]
 [Route("api/[controller]")]
 
 public class ExpenseController:ControllerBase
@@ -19,22 +21,22 @@ public class ExpenseController:ControllerBase
     [HttpGet]
     public IActionResult GetAllExpenses()
     { 
-       var GetAllExpense = _expenseRepository.GetAllExpenses();
+       var GetAllExpense = _expenseRepository.GetAllExpenses(User.GetUserId());
         return Ok(GetAllExpense); 
     }
 
     [HttpGet("{id}")]
     public IActionResult GetExpense(int id)
     {
-        Expense expense = _expenseRepository.GetExpense(id);
-        return Ok(expense);
+        Expense? expense = _expenseRepository.GetExpense(id, User.GetUserId());
+        return expense == null ? NotFound() : Ok(expense);
     }
     
     //HttpPost & HttpPut
     [HttpPost]
     public IActionResult CreateExpense(Expense expense)
     {
-        Expense newExpense = _expenseRepository.CreateExpense(expense);
+        Expense newExpense = _expenseRepository.CreateExpense(expense, User.GetUserId());
         return Ok(newExpense);
         
     }
@@ -43,14 +45,14 @@ public class ExpenseController:ControllerBase
     public IActionResult UpdateExpense(int id, Expense expense)
     {
         expense.ID = id;
-        Expense updatedExpense = _expenseRepository.UpdateExpense(expense);
-        return Ok(updatedExpense);
+        Expense? updatedExpense = _expenseRepository.UpdateExpense(expense, User.GetUserId());
+        return updatedExpense == null ? NotFound() : Ok(updatedExpense);
     }
     //HttpDelete
     [HttpDelete("{id}")]
     public IActionResult DeleteExpense(int id)
     {
-        _expenseRepository.DeleteExpense(id);
+        _expenseRepository.DeleteExpense(id, User.GetUserId());
         return NoContent();
     }
     

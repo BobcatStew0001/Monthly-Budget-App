@@ -1,9 +1,11 @@
 ﻿using BudgetApp.Budget_App_Backend.Models;
 using BudgetApp.Repositories;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace BudgetApp.Controllers;
 [ApiController]
+[Authorize]
 [Route("api/[controller]")]
 public class IncomeController:ControllerBase
 {
@@ -17,22 +19,22 @@ public class IncomeController:ControllerBase
     [HttpGet]
     public IActionResult GetAllIncome()
     { 
-        var incomes = _incomeRepository.GetAllIncome();
+        var incomes = _incomeRepository.GetAllIncome(User.GetUserId());
         return Ok(incomes); 
     }
 
     [HttpGet("{id}")]
     public IActionResult GetIncome(int id)
     {
-        Income income = _incomeRepository.GetIncome(id);
-        return Ok(income);
+        Income? income = _incomeRepository.GetIncome(id, User.GetUserId());
+        return income == null ? NotFound() : Ok(income);
     }
     
     //New Income
     [HttpPost]
     public IActionResult CreateIncome(Income income)
     {
-        Income newIncome = _incomeRepository.CreateIncome(income);
+        Income newIncome = _incomeRepository.CreateIncome(income, User.GetUserId());
         return Ok(newIncome);
         
     }
@@ -42,14 +44,14 @@ public class IncomeController:ControllerBase
     public IActionResult UpdateIncome(int id, Income income)
     {
         income.ID = id;
-        Income updatedIncome = _incomeRepository.UpdateIncome(income);
-        return Ok(updatedIncome);
+        Income? updatedIncome = _incomeRepository.UpdateIncome(income, User.GetUserId());
+        return updatedIncome == null ? NotFound() : Ok(updatedIncome);
     }
     //Delete Income
     [HttpDelete("{id}")]
     public IActionResult Delete(int id)
     {
-        _incomeRepository.DeleteIncome(id);
+        _incomeRepository.DeleteIncome(id, User.GetUserId());
         return NoContent();
     }
 

@@ -1,14 +1,34 @@
 import { Outlet, NavLink, useNavigate } from 'react-router';
 import { Home, TrendingUp, TrendingDown, PiggyBank, LogOut, Menu } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { getCurrentUser, logout } from '../../services/loginService';
 
 export function Layout() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isCheckingLogin, setIsCheckingLogin] = useState(true);
   const navigate = useNavigate();
 
-  const handleLogout = () => {
-    navigate('/login');
+  // Every page lives inside Layout, so checking here protects them all.
+  // When the app opens nobody is logged in yet, so this sends them to the login screen.
+  useEffect(() => {
+    getCurrentUser().then((user) => {
+      if (user) {
+        setIsCheckingLogin(false);
+      } else {
+        navigate('/login', { replace: true });
+      }
+    });
+  }, [navigate]);
+
+  const handleLogout = async () => {
+    await logout();
+    navigate('/login', { replace: true });
   };
+
+  // Don't flash the dashboard before we know who is logged in.
+  if (isCheckingLogin) {
+    return null;
+  }
 
   const navItems = [
     { path: '/', label: 'Overview', icon: Home },
