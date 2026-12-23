@@ -2,5 +2,10 @@
 <project version="4">
   <component name="VcsDirectoryMappings">
     <mapping directory="" vcs="Git" />
+    <mapping directory="$PROJECT_DIR$/../2D-Chess-Game" vcs="Git" />
+    <mapping directory="$PROJECT_DIR$/../CodeWars4-" vcs="Git" />
+    <mapping directory="$PROJECT_DIR$/../Codewars2" vcs="Git" />
+    <mapping directory="$PROJECT_DIR$/../Codewars3-" vcs="Git" />
+    <mapping directory="$PROJECT_DIR$/../MyWeatherApp" vcs="Git" />
   </component>
 </project>

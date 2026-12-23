@@ -1,0 +1,15 @@
+bin/
+obj/
+**/bin/
+**/obj/
+Budget_App_Frontend/
+node_modules/
+**/node_modules/
+.vs/
+.vscode/
+.idea/
+*.user
+Dockerfile
+.dockerignore
+README.md
+**/CLAUDE.md
