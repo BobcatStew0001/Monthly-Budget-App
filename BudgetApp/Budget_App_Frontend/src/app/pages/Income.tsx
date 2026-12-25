@@ -1,38 +1,74 @@
 import {useState, useEffect} from 'react';
-import {getIncomes, createIncome} from '../../services/incomeService';
+import {getIncomes, createIncome, updateIncome, deleteIncome} from '../../services/incomeService';
 import {Income as IncomeType} from "../../types/income";
 import { Card } from '../components/ui/card';
 import { Button } from '../components/ui/button';
+import { EntryActions } from '../components/EntryActions';
 import { Plus, TrendingUp, Briefcase, DollarSign, Calendar } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+
+// A function, not a constant, so the default date is today even if the app stays open overnight.
+const emptyIncome = () => ({
+  source: '',
+  amount: 0,
+  frequency: 'Monthly',
+  categoryId: 1,
+  date: new Date().toISOString().split('T')[0],
+});
 
 export function Income() {
   const [incomes, setIncomes] = useState<IncomeType[]>([]);
   const [showModal, setShowModal] = useState(false);
-  const [newIncome, setNewIncome] = useState({
-    source: '',
-    amount: 0,
-    frequency: 'Monthly',
-    categoryId: 1,
-    date: new Date().toISOString().split('T')[0],
-  });
+  const [newIncome, setNewIncome] = useState(emptyIncome);
+  // null means the form is adding a new entry rather than changing an existing one.
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [saveError, setSaveError] = useState('');
 
   useEffect(() => {
     getIncomes().then(data => setIncomes(data));
   }, []);
 
-  const handleSubmit = async () => {
-    await createIncome(newIncome);
-    const updated = await getIncomes();
-    setIncomes(updated);
-    setShowModal(false);
+  const refresh = async () => setIncomes(await getIncomes());
+
+  const openAddForm = () => {
+    setEditingId(null);
+    setNewIncome(emptyIncome());
+    setSaveError('');
+    setShowModal(true);
+  };
+
+  const openEditForm = (income: IncomeType) => {
+    setEditingId(income.id);
     setNewIncome({
-      source: '',
-      amount: 0,
-      frequency: 'Monthly',
-      categoryId: 1,
-      date: new Date().toISOString().split('T')[0],
+      source: income.source ?? '',
+      amount: income.amount,
+      frequency: income.frequency,
+      categoryId: income.categoryId,
+      date: income.date ?? '',
     });
+    setSaveError('');
+    setShowModal(true);
+  };
+
+  const handleSubmit = async () => {
+    setSaveError('');
+    try {
+      if (editingId === null) {
+        await createIncome(newIncome);
+      } else {
+        await updateIncome(editingId, newIncome);
+      }
+      await refresh();
+      setShowModal(false);
+    } catch (err) {
+      // Leave the form open so nothing typed is lost.
+      setSaveError(err instanceof Error ? err.message : 'Could not save.');
+    }
+  };
+
+  const handleDelete = async (id: number) => {
+    await deleteIncome(id);
+    await refresh();
   };
 
   const totalMonthlyIncome = incomes.reduce((sum, income) => sum + income.amount, 0);
@@ -52,7 +88,7 @@ export function Income() {
             <p className="text-gray-600">Track your income sources and earnings</p>
           </div>
           <Button
-              onClick={() => setShowModal(true)}
+              onClick={openAddForm}
               className="bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-600 hover:to-emerald-700 text-white shadow-lg">
             <Plus className="w-4 h-4 mr-2" />
             Add Income
@@ -129,9 +165,17 @@ export function Income() {
             <p className="text-sm text-gray-600">All income sources</p>
           </div>
           <div className="space-y-4">
-            {incomes.map((income, index) => (
-                <div key={index} className="p-6 bg-gradient-to-br from-emerald-500 to-emerald-600 text-white rounded-2xl shadow-lg">
-                  <p className="font-bold text-lg mb-2">{income.source ?? `Income #${income.id}`}</p>
+            {incomes.map(income => (
+                <div key={income.id} className="p-6 bg-gradient-to-br from-emerald-500 to-emerald-600 text-white rounded-2xl shadow-lg">
+                  <div className="flex items-start justify-between gap-4 mb-2">
+                    <p className="font-bold text-lg min-w-0 break-words">{income.source || `Income #${income.id}`}</p>
+                    <EntryActions
+                        name={income.source || `Income #${income.id}`}
+                        onEdit={() => openEditForm(income)}
+                        onDelete={() => handleDelete(income.id)}
+                        onColor
+                    />
+                  </div>
                   <p className="text-3xl font-bold mb-3">${income.amount.toLocaleString()}</p>
                   <div className="flex items-center text-sm opacity-90">
                     <Calendar className="w-4 h-4 mr-1" />
@@ -174,7 +218,7 @@ export function Income() {
         {showModal && (
             <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
               <div className="bg-white rounded-2xl shadow-2xl p-8 w-full max-w-md mx-4">
-                <h3 className="text-2xl font-bold text-gray-800 mb-6">Add Income</h3>
+                <h3 className="text-2xl font-bold text-gray-800 mb-6">{editingId === null ? 'Add' : 'Edit'} Income</h3>
                 <div className="space-y-4">
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">Source</label>
@@ -230,6 +274,7 @@ export function Income() {
                     />
                   </div>
                 </div>
+                {saveError && <p role="alert" className="mt-4 text-sm text-red-600">{saveError}</p>}
                 <div className="flex space-x-3 mt-6">
                   <button
                       onClick={() => setShowModal(false)}
@@ -241,7 +286,7 @@ export function Income() {
                       onClick={handleSubmit}
                       className="flex-1 bg-gradient-to-r from-emerald-500 to-emerald-600 text-white rounded-xl py-2 hover:from-emerald-600 hover:to-emerald-700 transition-colors"
                   >
-                    Save Income
+                    {editingId === null ? 'Save Income' : 'Save Changes'}
                   </button>
                 </div>
               </div>

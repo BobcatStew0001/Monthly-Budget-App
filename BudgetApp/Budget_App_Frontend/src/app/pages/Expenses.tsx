@@ -1,40 +1,76 @@
 import {useState, useEffect} from 'react';
-import {getExpense, createExpense} from '../../services/expenseService';
+import {getExpense, createExpense, updateExpense, deleteExpense} from '../../services/expenseService';
 import {Expense as ExpenseType} from "../../types/expense";
 import { Card } from '../components/ui/card';
 import { Button } from '../components/ui/button';
+import { EntryActions } from '../components/EntryActions';
 import { Plus, TrendingDown, Home, ShoppingCart, Car, Zap, Coffee, MoreHorizontal } from 'lucide-react';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+
+// A function, not a constant, so the default date is today even if the app stays open overnight.
+const emptyExpense = () => ({
+  description: '',
+  amount: 0,
+  frequency: 'Monthly',
+  categoryId: 4,
+  date: new Date().toISOString().split('T')[0],
+  trend: '0%',
+});
 
 export function Expenses() {
   const [expenses, setExpenses] = useState<ExpenseType[]>([]);
   const [showModal, setShowModal] = useState(false);
-  const [newExpense, setNewExpense] = useState({
-    description: '',
-    amount: 0,
-    frequency: 'Monthly',
-    categoryId: 4,
-    date: new Date().toISOString().split('T')[0],
-    trend: '0%',
-  });
+  const [newExpense, setNewExpense] = useState(emptyExpense);
+  // null means the form is adding a new entry rather than changing an existing one.
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [saveError, setSaveError] = useState('');
 
   useEffect(() => {
     getExpense().then(data => setExpenses(data));
   }, []);
 
-  const handleSubmit = async () => {
-    await createExpense(newExpense);
-    const updated = await getExpense();
-    setExpenses(updated);
-    setShowModal(false);
+  const refresh = async () => setExpenses(await getExpense());
+
+  const openAddForm = () => {
+    setEditingId(null);
+    setNewExpense(emptyExpense());
+    setSaveError('');
+    setShowModal(true);
+  };
+
+  const openEditForm = (expense: ExpenseType) => {
+    setEditingId(expense.id);
     setNewExpense({
-      description: '',
-      amount: 0,
-      frequency: 'Monthly',
-      categoryId: 4,
-      date: new Date().toISOString().split('T')[0],
-      trend: '0%',
+      description: expense.description ?? '',
+      amount: expense.amount,
+      frequency: expense.frequency,
+      categoryId: expense.categoryId,
+      date: expense.date ?? '',
+      trend: expense.trend ?? '0%',
     });
+    setSaveError('');
+    setShowModal(true);
+  };
+
+  const handleSubmit = async () => {
+    setSaveError('');
+    try {
+      if (editingId === null) {
+        await createExpense(newExpense);
+      } else {
+        await updateExpense(editingId, newExpense);
+      }
+      await refresh();
+      setShowModal(false);
+    } catch (err) {
+      // Leave the form open so nothing typed is lost.
+      setSaveError(err instanceof Error ? err.message : 'Could not save.');
+    }
+  };
+
+  const handleDelete = async (id: number) => {
+    await deleteExpense(id);
+    await refresh();
   };
 
   const categoryConfig: Record<string, { icon: any; color: string }> = {
@@ -48,7 +84,7 @@ export function Expenses() {
 
   const totalMonthlyExpenses = expenses.reduce((sum, e) => sum + e.amount, 0);
 
-  const expenseCategories = expenses.map((expense, index) => {
+  const expenseCategories = expenses.map(expense => {
     const categoryName = String(expense.categoryId);
     const config = categoryConfig[categoryName] ?? {
       icon: MoreHorizontal,
@@ -58,7 +94,8 @@ export function Expenses() {
         ? parseFloat(((expense.amount / totalMonthlyExpenses) * 100).toFixed(1))
         : 0;
     return {
-      name: expense.description ?? categoryName,
+      expense,
+      name: expense.description || `Expense #${expense.id}`,
       amount: expense.amount,
       percentage,
       icon: config.icon,
@@ -86,7 +123,7 @@ export function Expenses() {
             <p className="text-gray-600">Monitor and manage your spending</p>
           </div>
           <Button
-              onClick={() => setShowModal(true)}
+              onClick={openAddForm}
               className="bg-gradient-to-r from-rose-500 to-rose-600 hover:from-rose-600 hover:to-rose-700 text-white shadow-lg">
             <Plus className="w-4 h-4 mr-2"/>
             Add Expense
@@ -177,17 +214,25 @@ export function Expenses() {
             <p className="text-sm text-gray-600">Breakdown by spending category</p>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {expenseCategories.map((category, index) => {
+            {expenseCategories.map(category => {
               const Icon = category.icon;
               return (
-                  <div key={index} className={`p-6 bg-gradient-to-br ${category.color} text-white rounded-2xl shadow-lg hover:shadow-xl transition-shadow`}>
+                  <div key={category.expense.id} className={`p-6 bg-gradient-to-br ${category.color} text-white rounded-2xl shadow-lg hover:shadow-xl transition-shadow`}>
                     <div className="flex items-start justify-between mb-4">
                       <div className="w-10 h-10 bg-white/20 rounded-lg flex items-center justify-center backdrop-blur-sm">
                         <Icon className="w-5 h-5"/>
                       </div>
-                      <span className="text-xs bg-white/20 px-2 py-1 rounded-lg backdrop-blur-sm">
-                        {category.trend}
-                      </span>
+                      <div className="flex items-center space-x-2">
+                        <span className="text-xs bg-white/20 px-2 py-1 rounded-lg backdrop-blur-sm">
+                          {category.trend}
+                        </span>
+                        <EntryActions
+                            name={category.name}
+                            onEdit={() => openEditForm(category.expense)}
+                            onDelete={() => handleDelete(category.expense.id)}
+                            onColor
+                        />
+                      </div>
                     </div>
                     <h4 className="font-bold text-lg mb-2">{category.name}</h4>
                     <p className="text-3xl font-bold mb-1">${category.amount.toLocaleString()}</p>
@@ -233,7 +278,7 @@ export function Expenses() {
         {showModal && (
             <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
               <div className="bg-white rounded-2xl shadow-2xl p-8 w-full max-w-md mx-4">
-                <h3 className="text-2xl font-bold text-gray-800 mb-6">Add Expense</h3>
+                <h3 className="text-2xl font-bold text-gray-800 mb-6">{editingId === null ? 'Add' : 'Edit'} Expense</h3>
                 <div className="space-y-4">
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">Description</label>
@@ -302,6 +347,7 @@ export function Expenses() {
                     />
                   </div>
                 </div>
+                {saveError && <p role="alert" className="mt-4 text-sm text-red-600">{saveError}</p>}
                 <div className="flex space-x-3 mt-6">
                   <button
                       onClick={() => setShowModal(false)}
@@ -313,7 +359,7 @@ export function Expenses() {
                       onClick={handleSubmit}
                       className="flex-1 bg-gradient-to-r from-rose-500 to-rose-600 text-white rounded-xl py-2 hover:from-rose-600 hover:to-rose-700 transition-colors"
                   >
-                    Save Expense
+                    {editingId === null ? 'Save Expense' : 'Save Changes'}
                   </button>
                 </div>
               </div>
