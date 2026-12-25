@@ -30,7 +30,7 @@ public class IncomeRepository:IIncomeRepository
     {
         return _connection.QueryFirstOrDefault<Income>(
             "UPDATE incomes SET amount=@Amount, frequency=@Frequency, category_id=@CategoryId, " +
-            "source=@Source, date=@Date WHERE id=@Id AND user_id=@UserId RETURNING *", WithUser(income, userId));
+            "source=@Source, date=@Date WHERE id=@ID AND user_id=@UserId RETURNING *", WithUser(income, userId));
     }
 
     public void DeleteIncome(int id, int userId)

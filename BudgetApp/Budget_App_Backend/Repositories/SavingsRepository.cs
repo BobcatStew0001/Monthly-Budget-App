@@ -34,7 +34,7 @@ public class SavingRepository : ISavingRepository
         return _connection.QueryFirstOrDefault<Saving>(
             "UPDATE savings SET amount=@Amount, frequency=@Frequency, category_id=@CategoryId, " +
             "goal_name=@GoalName, target_amount=@TargetAmount, current_amount=@CurrentAmount, " +
-            "deadline=@Deadline, priority=@Priority WHERE id=@Id AND user_id=@UserId RETURNING *", WithUser(saving, userId));
+            "deadline=@Deadline, priority=@Priority WHERE id=@ID AND user_id=@UserId RETURNING *", WithUser(saving, userId));
     }
 
     public void DeleteSaving(int id, int userId)
