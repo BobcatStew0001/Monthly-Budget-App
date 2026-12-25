@@ -1,39 +1,74 @@
 import {useState, useEffect} from 'react';
-import {getSavings, createSaving } from "../../services/savingService";
+import {getSavings, createSaving, updateSaving, deleteSaving } from "../../services/savingService";
 import {Saving as SavingType} from "../../types/saving";
 import { Card } from '../components/ui/card';
 import { Button } from '../components/ui/button';
+import { EntryActions } from '../components/EntryActions';
 import { Plus, PiggyBank, Target, TrendingUp, DollarSign } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+
+const emptySaving = () => ({
+  goalName: '',
+  amount: 0,
+  frequency: 'Monthly',
+  categoryId: 18,
+  targetAmount: 0,
+  currentAmount: 0,
+  deadline: '',
+  priority: 'Medium',
+});
 
   export function Savings() {
     const [savings, setSavings] = useState<SavingType[]>([]);
     const [showModal, setShowModal] = useState(false);
-    const [newGoal, setNewGoal] = useState({
-      goalName: '',
-      amount: 0,
-      frequency: 'Monthly',
-      categoryId: 18,
-      targetAmount: 0,
-      currentAmount: 0,
-      deadline: '',
-      priority: 'Medium',
-    });
-    const handleSubmit = async () => {
-      await createSaving(newGoal);
-      const updated = await getSavings();
-      setSavings(updated);
-      setShowModal(false);
+    const [newGoal, setNewGoal] = useState(emptySaving);
+    // null means the form is adding a new entry rather than changing an existing one.
+    const [editingId, setEditingId] = useState<number | null>(null);
+    const [saveError, setSaveError] = useState('');
+    const refresh = async () => setSavings(await getSavings());
+
+    const openAddForm = () => {
+      setEditingId(null);
+      setNewGoal(emptySaving());
+      setSaveError('');
+      setShowModal(true);
+    };
+
+    const openEditForm = (saving: SavingType) => {
+      setEditingId(saving.id);
       setNewGoal({
-        goalName: '',
-        amount: 0,
-        frequency: 'Monthly',
-        categoryId: 18,
-        targetAmount: 0,
-        currentAmount: 0,
-        deadline: '',
-        priority: 'Medium',
+        goalName: saving.goalName ?? '',
+        amount: saving.amount,
+        frequency: saving.frequency,
+        categoryId: saving.categoryId,
+        targetAmount: saving.targetAmount,
+        currentAmount: saving.currentAmount,
+        deadline: saving.deadline ?? '',
+        priority: saving.priority ?? 'Medium',
       });
+      setSaveError('');
+      setShowModal(true);
+    };
+
+    const handleSubmit = async () => {
+      setSaveError('');
+      try {
+        if (editingId === null) {
+          await createSaving(newGoal);
+        } else {
+          await updateSaving(editingId, newGoal);
+        }
+        await refresh();
+        setShowModal(false);
+      } catch (err) {
+        // Leave the form open so nothing typed is lost.
+        setSaveError(err instanceof Error ? err.message : 'Could not save.');
+      }
+    };
+
+    const handleDelete = async (id: number) => {
+      await deleteSaving(id);
+      await refresh();
     };
     useEffect(() => {
       getSavings().then(data => setSavings(data))
@@ -46,7 +81,8 @@ import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContai
       'from-emerald-500 to-emerald-600',
     ]
     const savingsGoals = savings.map((saving, index) => ({
-      name: saving.goalName,
+      saving,
+      name: saving.goalName || `Goal #${saving.id}`,
       target: saving.targetAmount,
       current: saving.currentAmount,
       deadline: saving.deadline,
@@ -68,7 +104,7 @@ import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContai
               <p className="text-gray-600">Track your savings goals and progress</p>
             </div>
             <Button
-                onClick={() => setShowModal(true)}
+                onClick={openAddForm}
                 className="bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white shadow-lg">
               <Plus className="w-4 h-4 mr-2"/>
               Add Goal
@@ -172,11 +208,11 @@ import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContai
               <p className="text-sm text-gray-600">Track progress towards your financial goals</p>
             </div>
             <div className="space-y-6">
-              {savingsGoals.map((goal, index) => {
+              {savingsGoals.map(goal => {
                 const progress = (goal.current / goal.target) * 100;
                 const remaining = goal.target - goal.current;
                 return (
-                    <div key={index} className="space-y-3">
+                    <div key={goal.saving.id} className="space-y-3">
                       <div className="flex items-start justify-between">
                         <div>
                           <h4 className="font-bold text-lg text-gray-800">{goal.name}</h4>
@@ -195,11 +231,18 @@ import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContai
                       </span>
                           </div>
                         </div>
-                        <div className="text-right">
-                          <p className="text-2xl font-bold bg-gradient-to-r from-amber-600 to-orange-600 bg-clip-text text-transparent">
-                            {progress.toFixed(0)}%
-                          </p>
-                          <p className="text-sm text-gray-500">{goal.deadline}</p>
+                        <div className="flex items-start space-x-4">
+                          <div className="text-right">
+                            <p className="text-2xl font-bold bg-gradient-to-r from-amber-600 to-orange-600 bg-clip-text text-transparent">
+                              {progress.toFixed(0)}%
+                            </p>
+                            <p className="text-sm text-gray-500">{goal.deadline}</p>
+                          </div>
+                          <EntryActions
+                              name={goal.name}
+                              onEdit={() => openEditForm(goal.saving)}
+                              onDelete={() => handleDelete(goal.saving.id)}
+                          />
                         </div>
                       </div>
                       <div className="relative">
@@ -239,7 +282,7 @@ import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContai
           {showModal && (
               <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
                 <div className="bg-white rounded-2xl shadow-2xl p-8 w-full max-w-md mx-4">
-                  <h3 className="text-2xl font-bold text-gray-800 mb-6">Add Savings Goal</h3>
+                  <h3 className="text-2xl font-bold text-gray-800 mb-6">{editingId === null ? 'Add' : 'Edit'} Savings Goal</h3>
                   <div className="space-y-4">
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-1">Goal Name</label>
@@ -327,6 +370,7 @@ import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContai
                       </select>
                     </div>
                   </div>
+                  {saveError && <p role="alert" className="mt-4 text-sm text-red-600">{saveError}</p>}
                   <div className="flex space-x-3 mt-6">
                     <button
                         onClick={() => setShowModal(false)}
@@ -338,7 +382,7 @@ import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContai
                         onClick={handleSubmit}
                         className="flex-1 bg-gradient-to-r from-amber-500 to-amber-600 text-white rounded-xl py-2 hover:from-amber-600 hover:to-amber-700 transition-colors"
                     >
-                      Save Goal
+                      {editingId === null ? 'Save Goal' : 'Save Changes'}
                     </button>
                   </div>
                 </div>
