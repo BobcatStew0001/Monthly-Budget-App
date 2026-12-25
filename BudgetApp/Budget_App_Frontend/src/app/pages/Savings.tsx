@@ -1,6 +1,7 @@
 import {useState, useEffect} from 'react';
 import {getSavings, createSaving, updateSaving, deleteSaving } from "../../services/savingService";
 import {Saving as SavingType} from "../../types/saving";
+import { formatMoney, sumMonthly } from '../../utils/money';
 import { Card } from '../components/ui/card';
 import { Button } from '../components/ui/button';
 import { EntryActions } from '../components/EntryActions';
@@ -121,7 +122,7 @@ const emptySaving = () => ({
               </div>
               <div className="space-y-1">
                 <p className="text-amber-100 text-sm font-medium">Total Savings</p>
-                <p className="text-3xl font-bold">${totalSavings.toLocaleString()}</p>
+                <p className="text-3xl font-bold">{formatMoney(totalSavings)}</p>
               </div>
             </Card>
 
@@ -145,7 +146,7 @@ const emptySaving = () => ({
               </div>
               <div className="space-y-1">
                 <p className="text-purple-100 text-sm font-medium">Monthly Savings</p>
-                <p className="text-3xl font-bold">${savings.reduce((sum, s) => sum + s.amount, 0).toLocaleString()}</p>
+                <p className="text-3xl font-bold">{formatMoney(sumMonthly(savings))}</p>
               </div>
             </Card>
 
@@ -218,7 +219,7 @@ const emptySaving = () => ({
                           <h4 className="font-bold text-lg text-gray-800">{goal.name}</h4>
                           <div className="flex items-center space-x-3 mt-1">
                       <span className="text-sm text-gray-600">
-                        ${goal.current.toLocaleString()} of ${goal.target.toLocaleString()}
+                        {formatMoney(goal.current)} of {formatMoney(goal.target)}
                       </span>
                             <span
                                 className={`text-xs px-2 py-1 rounded-lg ${
@@ -254,7 +255,7 @@ const emptySaving = () => ({
                         </div>
                       </div>
                       <p className="text-sm text-gray-600">
-                        ${remaining.toLocaleString()} remaining to reach your goal
+                        {formatMoney(remaining)} remaining to reach your goal
                       </p>
                     </div>
                 );
