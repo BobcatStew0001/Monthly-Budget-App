@@ -33,7 +33,7 @@ return _connection.QueryFirstOrDefault<Expense>("SELECT * FROM expenses WHERE id
     {
         return _connection.QueryFirstOrDefault<Expense>(
             "UPDATE expenses SET amount=@Amount, frequency=@Frequency, category_id=@CategoryId, " +
-            "description=@Description, date=@Date, trend=@Trend WHERE id=@Id AND user_id=@UserId RETURNING *", WithUser(expense, userId));
+            "description=@Description, date=@Date, trend=@Trend WHERE id=@ID AND user_id=@UserId RETURNING *", WithUser(expense, userId));
     }
 
     public void DeleteExpense(int id, int userId)
