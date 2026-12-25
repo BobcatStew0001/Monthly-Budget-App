@@ -1,6 +1,7 @@
 import {useState, useEffect} from 'react';
 import {getExpense, createExpense, updateExpense, deleteExpense} from '../../services/expenseService';
 import {Expense as ExpenseType} from "../../types/expense";
+import { formatMoney, sumMonthly, toMonthly } from '../../utils/money';
 import { Card } from '../components/ui/card';
 import { Button } from '../components/ui/button';
 import { EntryActions } from '../components/EntryActions';
@@ -82,7 +83,7 @@ export function Expenses() {
     Other:           { icon: MoreHorizontal,color: 'from-gray-500 to-gray-600' },
   };
 
-  const totalMonthlyExpenses = expenses.reduce((sum, e) => sum + e.amount, 0);
+  const totalMonthlyExpenses = sumMonthly(expenses);
 
   const expenseCategories = expenses.map(expense => {
     const categoryName = String(expense.categoryId);
@@ -90,13 +91,15 @@ export function Expenses() {
       icon: MoreHorizontal,
       color: 'from-gray-500 to-gray-600',
     };
+    const monthlyAmount = toMonthly(expense);
     const percentage = totalMonthlyExpenses > 0
-        ? parseFloat(((expense.amount / totalMonthlyExpenses) * 100).toFixed(1))
+        ? parseFloat(((monthlyAmount / totalMonthlyExpenses) * 100).toFixed(1))
         : 0;
     return {
       expense,
       name: expense.description || `Expense #${expense.id}`,
       amount: expense.amount,
+      monthlyAmount,
       percentage,
       icon: config.icon,
       color: config.color,
@@ -109,7 +112,7 @@ export function Expenses() {
       .slice(0, 6);
 
   const largestCategory = expenseCategories.length > 0
-      ? expenseCategories.reduce((max, cat) => cat.amount > max.amount ? cat : max)
+      ? expenseCategories.reduce((max, cat) => cat.monthlyAmount > max.monthlyAmount ? cat : max)
       : null;
 
   const monthlyExpenses: { month: string; housing: number; food: number; transport: number }[] = [];
@@ -140,7 +143,7 @@ export function Expenses() {
             </div>
             <div className="space-y-1">
               <p className="text-rose-100 text-sm font-medium">Total Monthly Expenses</p>
-              <p className="text-3xl font-bold">${totalMonthlyExpenses.toLocaleString()}</p>
+              <p className="text-3xl font-bold">{formatMoney(totalMonthlyExpenses)}</p>
             </div>
           </Card>
 
@@ -235,7 +238,11 @@ export function Expenses() {
                       </div>
                     </div>
                     <h4 className="font-bold text-lg mb-2">{category.name}</h4>
-                    <p className="text-3xl font-bold mb-1">${category.amount.toLocaleString()}</p>
+                    <p className="text-3xl font-bold mb-1">{formatMoney(category.amount)}</p>
+                    <p className="text-sm opacity-90">
+                      {category.expense.frequency}
+                      {category.expense.frequency !== 'Monthly' && ` • ${formatMoney(category.monthlyAmount)} a month`}
+                    </p>
                     <div className="w-full bg-white/20 rounded-full h-2 mt-3 backdrop-blur-sm">
                       <div className="bg-white h-2 rounded-full transition-all" style={{width: `${category.percentage}%`}}></div>
                     </div>
@@ -267,7 +274,7 @@ export function Expenses() {
                     </div>
                   </div>
                   <div>
-                    <p className="text-lg font-bold text-rose-600">-${expense.amount.toLocaleString()}</p>
+                    <p className="text-lg font-bold text-rose-600">-{formatMoney(expense.amount)}</p>
                   </div>
                 </div>
             ))}

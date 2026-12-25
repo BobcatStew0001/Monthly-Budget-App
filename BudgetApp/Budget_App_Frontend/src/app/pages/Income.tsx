@@ -1,6 +1,7 @@
 import {useState, useEffect} from 'react';
 import {getIncomes, createIncome, updateIncome, deleteIncome} from '../../services/incomeService';
 import {Income as IncomeType} from "../../types/income";
+import { formatMoney, sumMonthly, toMonthly } from '../../utils/money';
 import { Card } from '../components/ui/card';
 import { Button } from '../components/ui/button';
 import { EntryActions } from '../components/EntryActions';
@@ -71,7 +72,7 @@ export function Income() {
     await refresh();
   };
 
-  const totalMonthlyIncome = incomes.reduce((sum, income) => sum + income.amount, 0);
+  const totalMonthlyIncome = sumMonthly(incomes);
 
   const recentIncome = [...incomes]
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
@@ -105,7 +106,7 @@ export function Income() {
             </div>
             <div className="space-y-1">
               <p className="text-emerald-100 text-sm font-medium">Total Monthly Income</p>
-              <p className="text-3xl font-bold">${totalMonthlyIncome.toLocaleString()}</p>
+              <p className="text-3xl font-bold">{formatMoney(totalMonthlyIncome)}</p>
             </div>
           </Card>
 
@@ -176,10 +177,11 @@ export function Income() {
                         onColor
                     />
                   </div>
-                  <p className="text-3xl font-bold mb-3">${income.amount.toLocaleString()}</p>
+                  <p className="text-3xl font-bold mb-3">{formatMoney(income.amount)}</p>
                   <div className="flex items-center text-sm opacity-90">
                     <Calendar className="w-4 h-4 mr-1" />
                     {income.frequency}
+                    {income.frequency !== 'Monthly' && ` • ${formatMoney(toMonthly(income))} a month`}
                   </div>
                 </div>
             ))}
@@ -207,7 +209,7 @@ export function Income() {
                     </div>
                   </div>
                   <div>
-                    <p className="text-lg font-bold text-emerald-600">+${item.amount.toLocaleString()}</p>
+                    <p className="text-lg font-bold text-emerald-600">+{formatMoney(item.amount)}</p>
                   </div>
                 </div>
             ))}

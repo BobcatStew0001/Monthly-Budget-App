@@ -5,6 +5,7 @@ import { getSavings } from '../../services/savingService';
 import { Income as IncomeType } from "../../types/income";
 import { Expense as ExpenseType } from "../../types/expense";
 import { Saving as SavingType } from "../../types/saving";
+import { formatMoney, sumMonthly, toMonthly } from '../../utils/money';
 import { Card } from '../components/ui/card';
 import { LineChart, Line, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import { TrendingUp, TrendingDown, PiggyBank, Wallet, ArrowUpRight, ArrowDownRight } from 'lucide-react';
@@ -22,8 +23,8 @@ export function Overview() {
     getSavings().then(data => setSavings(data));
   }, []);
 
-  const totalIncome = incomes.reduce((sum, i) => sum + i.amount, 0);
-  const totalExpenses = expenses.reduce((sum, e) => sum + e.amount, 0);
+  const totalIncome = sumMonthly(incomes);
+  const totalExpenses = sumMonthly(expenses);
   const balance = totalIncome - totalExpenses;
   const savingsRate = totalIncome > 0
       ? ((balance / totalIncome) * 100).toFixed(1)
@@ -31,7 +32,7 @@ export function Overview() {
 
   const expenseBreakdown = expenses.map((expense, index) => ({
     name: expense.description ?? `Expense #${expense.id}`,
-    value: expense.amount,
+    value: toMonthly(expense),
     color: pieColors[index % pieColors.length],
   }));
 
@@ -78,7 +79,7 @@ export function Overview() {
             </div>
             <div className="space-y-1">
               <p className="text-cyan-100 text-sm font-medium">Total Balance</p>
-              <p className="text-3xl font-bold">${balance.toLocaleString()}</p>
+              <p className="text-3xl font-bold">{formatMoney(balance)}</p>
             </div>
           </Card>
 
@@ -94,7 +95,7 @@ export function Overview() {
             </div>
             <div className="space-y-1">
               <p className="text-emerald-100 text-sm font-medium">Monthly Income</p>
-              <p className="text-3xl font-bold">${totalIncome.toLocaleString()}</p>
+              <p className="text-3xl font-bold">{formatMoney(totalIncome)}</p>
             </div>
           </Card>
 
@@ -110,7 +111,7 @@ export function Overview() {
             </div>
             <div className="space-y-1">
               <p className="text-rose-100 text-sm font-medium">Monthly Expenses</p>
-              <p className="text-3xl font-bold">${totalExpenses.toLocaleString()}</p>
+              <p className="text-3xl font-bold">{formatMoney(totalExpenses)}</p>
             </div>
           </Card>
 
@@ -168,7 +169,7 @@ export function Overview() {
                       <Cell key={`cell-${index}`} fill={entry.color} />
                   ))}
                 </Pie>
-                <Tooltip contentStyle={{
+                <Tooltip formatter={(value: number) => formatMoney(value)} contentStyle={{
                   backgroundColor: 'rgba(255, 255, 255, 0.95)',
                   border: 'none',
                   borderRadius: '12px',
@@ -183,7 +184,7 @@ export function Overview() {
                       <div className="w-3 h-3 rounded-full" style={{ backgroundColor: item.color }}></div>
                       <span className="text-gray-700">{item.name}</span>
                     </div>
-                    <span className="font-semibold text-gray-800">${item.value}</span>
+                    <span className="font-semibold text-gray-800">{formatMoney(item.value)}</span>
                   </div>
               ))}
             </div>
@@ -219,7 +220,7 @@ export function Overview() {
                   </div>
                   <div>
                     <p className={`text-lg font-bold ${transaction.type === 'income' ? 'text-emerald-600' : 'text-rose-600'}`}>
-                      {transaction.type === 'income' ? '+' : '-'}${transaction.amount.toLocaleString()}
+                      {transaction.type === 'income' ? '+' : '-'}{formatMoney(transaction.amount)}
                     </p>
                   </div>
                 </div>
