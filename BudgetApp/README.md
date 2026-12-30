@@ -10,7 +10,7 @@ The **Budget Tracker App** lets users manage their monthly finances in one centr
 
 The app runs as a **standalone Windows desktop program**. It packages a **C# ASP.NET Core backend** and a **React + TypeScript frontend** into a single `BudgetTracker.exe`, with data stored locally in a **SQLite database**. Nothing needs to be installed to use it: no .NET, no database server, no internet connection.
 
-> The original web version (PostgreSQL backend) lives on the [`main`](../../tree/main) branch. This desktop version lives on the [`desktop`](../../tree/desktop) branch.
+> `main` is the current Windows desktop app. An earlier PostgreSQL web version exists only in the project's earlier history.
 
 ---
 
@@ -90,7 +90,7 @@ This project helped strengthen my understanding of full-stack application develo
 - Scoping data to individual users so accounts can't see each other's records
 - Packaging a web frontend and API into a self-contained desktop app
 - Improving my React and TypeScript development skills
-- Using Git branches to keep the web and desktop versions separate
+- Using Git branches while the desktop version was developed separately from the original web app
 
 ---
 
@@ -140,7 +140,6 @@ Your data is saved to `%LOCALAPPDATA%\BudgetTracker\budget.db` on your own compu
 ```bash
 git clone https://github.com/BobcatStew0001/Monthly-Budget-App.git
 cd Monthly-Budget-App
-git checkout desktop
 ```
 
 ## Build the Desktop App
