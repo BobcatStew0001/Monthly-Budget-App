@@ -1,37 +1,23 @@
-import { AuthRequest, AuthUser } from "../types/login";
+import { AuthRequest, AuthUser, NewRecoveryCode } from '../types/login';
+import { api } from './api';
 
-// Sends the form to /api/auth/login or /api/auth/register.
-// The server answers by setting a login cookie, which the browser sends with every later /api call.
-async function postAuth(path: string, request: AuthRequest): Promise<AuthUser> {
-  const response = await fetch(`/api/auth/${path}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(request),
-  });
+// The server answers a login by setting a cookie, which the browser sends with every later call.
+export const login = (request: AuthRequest) => api<AuthUser>('POST', 'auth/login', request);
+export const register = (request: AuthRequest) => api<NewRecoveryCode>('POST', 'auth/register', request);
+export const logout = () => api<void>('POST', 'auth/logout');
 
-  if (!response.ok) {
-    // The API puts a readable reason in { message }; fall back if it didn't.
-    const body = await response.json().catch(() => null);
-    throw new Error(body?.message ?? "Something went wrong. Please try again.");
-  }
-
-  return response.json();
-}
-
-export function login(request: AuthRequest): Promise<AuthUser> {
-  return postAuth("login", request);
-}
-
-export function register(request: AuthRequest): Promise<AuthUser> {
-  return postAuth("register", request);
-}
-
-export async function logout(): Promise<void> {
-  await fetch("/api/auth/logout", { method: "POST" });
-}
+export const resetPassword = (username: string, recoveryCode: string, newPassword: string) =>
+  api<NewRecoveryCode>('POST', 'auth/reset', { username, recoveryCode, newPassword });
+export const changePassword = (currentPassword: string, newPassword: string) =>
+  api<void>('PUT', 'auth/password', { currentPassword, newPassword });
+export const createRecoveryCode = (password: string) =>
+  api<{ recoveryCode: string }>('POST', 'auth/recovery-code', { password });
 
 // Returns the logged-in user, or null if nobody is logged in.
 export async function getCurrentUser(): Promise<AuthUser | null> {
-  const response = await fetch("/api/auth/me");
-  return response.ok ? response.json() : null;
+  try {
+    return await api<AuthUser>('GET', 'auth/me');
+  } catch {
+    return null;
+  }
 }

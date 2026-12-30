@@ -5,6 +5,7 @@ import { Overview } from "./pages/Overview";
 import { Income } from "./pages/Income";
 import { Expenses } from "./pages/Expenses";
 import { Savings } from "./pages/Savings";
+import { Settings } from "./pages/Settings";
 
 export const router = createBrowserRouter([
   {
@@ -19,6 +20,7 @@ export const router = createBrowserRouter([
       { path: "income", Component: Income },
       { path: "expenses", Component: Expenses },
       { path: "savings", Component: Savings },
+      { path: "settings", Component: Settings },
     ],
   },
 ]);

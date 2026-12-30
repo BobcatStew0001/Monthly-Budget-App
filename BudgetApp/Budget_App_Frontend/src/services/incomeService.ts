@@ -1,34 +1,16 @@
-﻿import { Income } from "../types/income";
+import { Income, Paycheck } from '../types/income';
+import { api } from './api';
 
-export async function getIncomes(): Promise<Income[]> {
-    const response = await fetch("/api/income");
-    const data = await response.json();
-    return data;
-}
+type NewPaycheck = Omit<Paycheck, 'id' | 'isOneTime'>;
 
-export async function createIncome(income: Omit<Income, 'id'>): Promise<Income> {
-    const response = await fetch("/api/income", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(income),
-    });
-    // fetch only rejects on network failure, so a rejected save would otherwise look successful.
-    if (!response.ok) throw new Error("Could not save. Check the form and try again.");
-    const data = await response.json();
-    return data;
-}
+// The monthly plan
+export const getIncomes = () => api<Income[]>('GET', 'income');
+export const createIncome = (income: Omit<Income, 'id'>) => api<Income>('POST', 'income', income);
+export const updateIncome = (id: number, income: Omit<Income, 'id'>) => api<Income>('PUT', `income/${id}`, income);
+export const deleteIncome = (id: number) => api<void>('DELETE', `income/${id}`);
 
-export async function updateIncome(id: number, income: Omit<Income, 'id'>): Promise<Income> {
-    const response = await fetch(`/api/income/${id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(income),
-    });
-    if (!response.ok) throw new Error("Could not save your changes. Check the form and try again.");
-    return response.json();
-}
-
-export async function deleteIncome(id: number): Promise<void> {
-    const response = await fetch(`/api/income/${id}`, { method: "DELETE" });
-    if (!response.ok) throw new Error("Could not delete this entry. Please try again.");
-}
+// One month
+export const getPaychecks = (month: string) => api<Paycheck[]>('GET', `paycheck?month=${month}`);
+export const createPaycheck = (paycheck: NewPaycheck) => api<Paycheck>('POST', 'paycheck', paycheck);
+export const updatePaycheck = (id: number, paycheck: NewPaycheck) => api<Paycheck>('PUT', `paycheck/${id}`, paycheck);
+export const deletePaycheck = (id: number) => api<void>('DELETE', `paycheck/${id}`);

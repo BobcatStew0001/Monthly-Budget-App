@@ -1,299 +1,264 @@
-import {useState, useEffect} from 'react';
-import {getIncomes, createIncome, updateIncome, deleteIncome} from '../../services/incomeService';
-import {Income as IncomeType} from "../../types/income";
-import { formatMoney, sumMonthly, toMonthly } from '../../utils/money';
-import { Card } from '../components/ui/card';
+import { useState } from 'react';
+import { Plus } from 'lucide-react';
 import { Button } from '../components/ui/button';
+import { fromFirstUsedMonth, MonthChart } from '../components/Charts';
 import { EntryActions } from '../components/EntryActions';
-import { Plus, TrendingUp, Briefcase, DollarSign, Calendar } from 'lucide-react';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+import { DateField, FormModal, FormNote, MoneyField, SelectField, TextField } from '../components/Form';
+import { Empty, ErrorText, PageHeader, Panel, StatCard, StatCards, Table, View, ViewSwitch } from '../components/Page';
+import { useLoad } from '../../hooks/useLoad';
+import { useMonth } from '../../hooks/useMonth';
+import { getHistory } from '../../services/budgetService';
+import {
+  createIncome, createPaycheck, deleteIncome, deletePaycheck, getIncomes, getPaychecks, updateIncome, updatePaycheck,
+} from '../../services/incomeService';
+import { MonthHistory } from '../../types/budget';
+import { Income as IncomeSource, Paycheck } from '../../types/income';
+import { addMonths, defaultDate, formatDate, formatFullDate, monthName, monthOf } from '../../utils/dates';
+import { formatDifference, formatMoney, FREQUENCIES, frequencyLabel, parseAmount } from '../../utils/money';
 
-// A function, not a constant, so the default date is today even if the app stays open overnight.
-const emptyIncome = () => ({
-  source: '',
-  amount: 0,
-  frequency: 'Monthly',
-  categoryId: 1,
-  date: new Date().toISOString().split('T')[0],
-});
+const chartSeries = [
+  { key: 'paychecks', name: 'Paychecks', color: 'var(--chart-3)' },
+  { key: 'oneTimeIncome', name: 'One-time income', color: 'var(--chart-6)' },
+];
+const expectedLine = { key: 'expectedIncome', name: 'Expected', color: 'var(--foreground)' };
+
+// "new" opens an empty form. An entry opens the form to change it.
+type Editing<T> = T | 'new' | null;
 
 export function Income() {
-  const [incomes, setIncomes] = useState<IncomeType[]>([]);
-  const [showModal, setShowModal] = useState(false);
-  const [newIncome, setNewIncome] = useState(emptyIncome);
-  // null means the form is adding a new entry rather than changing an existing one.
-  const [editingId, setEditingId] = useState<number | null>(null);
-  const [saveError, setSaveError] = useState('');
+  const { month, setMonth } = useMonth();
+  const [view, setView] = useState<View>('month');
+  const [editingPaycheck, setEditingPaycheck] = useState<Editing<Paycheck>>(null);
+  const [editingSource, setEditingSource] = useState<Editing<IncomeSource>>(null);
 
-  useEffect(() => {
-    getIncomes().then(data => setIncomes(data));
-  }, []);
+  const { data, error, reload } = useLoad(async () => {
+    // 13 months: a year of chart, and always the month before to compare with.
+    const [sources, paychecks, history] = await Promise.all([getIncomes(), getPaychecks(month), getHistory(month, 13)]);
+    return { sources, paychecks, history };
+  }, [month]);
 
-  const refresh = async () => setIncomes(await getIncomes());
+  if (!data) return <ErrorText>{error}</ErrorText>;
 
-  const openAddForm = () => {
-    setEditingId(null);
-    setNewIncome(emptyIncome());
-    setSaveError('');
-    setShowModal(true);
+  // Follow a paycheck to its own month, so it doesn't seem to disappear after saving.
+  const afterPaycheckSaved = async (date: string) => {
+    if (monthOf(date) !== month) setMonth(monthOf(date));
+    else await reload();
   };
-
-  const openEditForm = (income: IncomeType) => {
-    setEditingId(income.id);
-    setNewIncome({
-      source: income.source ?? '',
-      amount: income.amount,
-      frequency: income.frequency,
-      categoryId: income.categoryId,
-      date: income.date ?? '',
-    });
-    setSaveError('');
-    setShowModal(true);
-  };
-
-  const handleSubmit = async () => {
-    setSaveError('');
-    try {
-      if (editingId === null) {
-        await createIncome(newIncome);
-      } else {
-        await updateIncome(editingId, newIncome);
-      }
-      await refresh();
-      setShowModal(false);
-    } catch (err) {
-      // Leave the form open so nothing typed is lost.
-      setSaveError(err instanceof Error ? err.message : 'Could not save.');
-    }
-  };
-
-  const handleDelete = async (id: number) => {
-    await deleteIncome(id);
-    await refresh();
-  };
-
-  const totalMonthlyIncome = sumMonthly(incomes);
-
-  const recentIncome = [...incomes]
-      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
-      .slice(0, 6);
-
-  const monthlyIncome: { month: string; salary: number; freelance: number; other: number }[] = [];
 
   return (
-      <div className="space-y-6">
-        {/* Page Header */}
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="text-3xl font-bold text-gray-800 mb-2">Income</h2>
-            <p className="text-gray-600">Track your income sources and earnings</p>
-          </div>
-          <Button
-              onClick={openAddForm}
-              className="bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-600 hover:to-emerald-700 text-white shadow-lg">
-            <Plus className="w-4 h-4 mr-2" />
-            Add Income
-          </Button>
-        </div>
+    <div className="space-y-6">
+      <PageHeader title="Income"
+        subtitle={view === 'month' ? `Everything you were paid in ${monthName(month)}` : 'Where your regular pay comes from'}>
+        <ViewSwitch view={view} onChange={setView} />
+        <Button size="lg" className="font-semibold"
+          onClick={() => (view === 'month' ? setEditingPaycheck('new') : setEditingSource('new'))}>
+          <Plus /> {view === 'month' ? 'Income' : 'Income source'}
+        </Button>
+      </PageHeader>
+      <ErrorText>{error}</ErrorText>
 
-        {/* Summary Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <Card className="p-6 bg-gradient-to-br from-emerald-500 to-emerald-600 text-white border-none shadow-xl">
-            <div className="flex items-start justify-between mb-4">
-              <div className="w-12 h-12 bg-white/20 rounded-xl flex items-center justify-center backdrop-blur-sm">
-                <DollarSign className="w-6 h-6" />
-              </div>
-            </div>
-            <div className="space-y-1">
-              <p className="text-emerald-100 text-sm font-medium">Total Monthly Income</p>
-              <p className="text-3xl font-bold">{formatMoney(totalMonthlyIncome)}</p>
-            </div>
-          </Card>
+      {view === 'month'
+        ? <ThisMonth month={month} paychecks={data.paychecks} history={data.history} onEdit={setEditingPaycheck} onChange={reload} />
+        : <Plan sources={data.sources} onEdit={setEditingSource} onChange={reload} />}
 
-          <Card className="p-6 bg-gradient-to-br from-cyan-500 to-cyan-600 text-white border-none shadow-xl">
-            <div className="flex items-start justify-between mb-4">
-              <div className="w-12 h-12 bg-white/20 rounded-xl flex items-center justify-center backdrop-blur-sm">
-                <Briefcase className="w-6 h-6" />
-              </div>
-            </div>
-            <div className="space-y-1">
-              <p className="text-cyan-100 text-sm font-medium">Active Income Streams</p>
-              <p className="text-3xl font-bold">{incomes.length}</p>
-            </div>
-          </Card>
+      {editingPaycheck && (
+        <PaycheckForm paycheck={editingPaycheck === 'new' ? null : editingPaycheck} sources={data.sources} month={month}
+          onSaved={afterPaycheckSaved} onClose={() => setEditingPaycheck(null)} />
+      )}
+      {editingSource && (
+        <SourceForm source={editingSource === 'new' ? null : editingSource} month={month}
+          onSaved={reload} onClose={() => setEditingSource(null)} />
+      )}
+    </div>
+  );
+}
 
-          <Card className="p-6 bg-gradient-to-br from-purple-500 to-purple-600 text-white border-none shadow-xl">
-            <div className="flex items-start justify-between mb-4">
-              <div className="w-12 h-12 bg-white/20 rounded-xl flex items-center justify-center backdrop-blur-sm">
-                <TrendingUp className="w-6 h-6" />
-              </div>
-            </div>
-            <div className="space-y-1">
-              <p className="text-purple-100 text-sm font-medium">Total Transactions</p>
-              <p className="text-3xl font-bold">{incomes.length}</p>
-            </div>
-          </Card>
-        </div>
+function ThisMonth({ month, paychecks, history, onEdit, onChange }: {
+  month: string; paychecks: Paycheck[]; history: MonthHistory[];
+  onEdit: (paycheck: Paycheck) => void; onChange: () => Promise<void>;
+}) {
+  const regular = paychecks.filter((paycheck) => !paycheck.isOneTime);
+  const oneTime = paychecks.filter((paycheck) => paycheck.isOneTime);
+  const total = (list: Paycheck[]) => list.reduce((sum, paycheck) => sum + paycheck.amount, 0);
 
-        {/* Income Chart */}
-        <Card className="p-6 bg-white/80 backdrop-blur-lg border-white/20 shadow-xl">
-          <div className="mb-6">
-            <h3 className="text-xl font-bold text-gray-800 mb-1">Income Trends</h3>
-            <p className="text-sm text-gray-600">Monthly breakdown by source</p>
-          </div>
-          <ResponsiveContainer width="100%" height={350}>
-            <BarChart data={monthlyIncome}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-              <XAxis dataKey="month" stroke="#6b7280" />
-              <YAxis stroke="#6b7280" />
-              <Tooltip contentStyle={{
-                backgroundColor: 'rgba(255, 255, 255, 0.95)',
-                border: 'none',
-                borderRadius: '12px',
-                boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)',
-              }}/>
-              <Bar dataKey="salary" stackId="a" fill="#10b981" radius={[0, 0, 0, 0]} name="Salary" />
-              <Bar dataKey="freelance" stackId="a" fill="#8b5cf6" radius={[0, 0, 0, 0]} name="Freelance" />
-              <Bar dataKey="other" stackId="a" fill="#06b6d4" radius={[8, 8, 0, 0]} name="Other" />
-            </BarChart>
-          </ResponsiveContainer>
-        </Card>
+  const received = total(paychecks);
+  const expected = history[history.length - 1].expectedIncome;
+  const previous = history[history.length - 2];
+  const previousTotal = previous.paychecks + previous.oneTimeIncome;
+  const previousName = monthName(addMonths(month, -1));
 
-        {/* Income Streams */}
-        <Card className="p-6 bg-white/80 backdrop-blur-lg border-white/20 shadow-xl">
-          <div className="mb-6">
-            <h3 className="text-xl font-bold text-gray-800 mb-1">Income Streams</h3>
-            <p className="text-sm text-gray-600">All income sources</p>
-          </div>
-          <div className="space-y-4">
-            {incomes.map(income => (
-                <div key={income.id} className="p-6 bg-gradient-to-br from-emerald-500 to-emerald-600 text-white rounded-2xl shadow-lg">
-                  <div className="flex items-start justify-between gap-4 mb-2">
-                    <p className="font-bold text-lg min-w-0 break-words">{income.source || `Income #${income.id}`}</p>
-                    <EntryActions
-                        name={income.source || `Income #${income.id}`}
-                        onEdit={() => openEditForm(income)}
-                        onDelete={() => handleDelete(income.id)}
-                        onColor
-                    />
-                  </div>
-                  <p className="text-3xl font-bold mb-3">{formatMoney(income.amount)}</p>
-                  <div className="flex items-center text-sm opacity-90">
-                    <Calendar className="w-4 h-4 mr-1" />
-                    {income.frequency}
-                    {income.frequency !== 'Monthly' && ` • ${formatMoney(toMonthly(income))} a month`}
-                  </div>
-                </div>
-            ))}
-          </div>
-        </Card>
+  const chartData = fromFirstUsedMonth(history.slice(1), (m) => m.paychecks + m.oneTimeIncome > 0)
+    .map(({ month, paychecks, oneTimeIncome, expectedIncome }) => ({ month, paychecks, oneTimeIncome, expectedIncome }));
 
-        {/* Recent Income Transactions */}
-        <Card className="p-6 bg-white/80 backdrop-blur-lg border-white/20 shadow-xl">
-          <div className="mb-6">
-            <h3 className="text-xl font-bold text-gray-800 mb-1">Recent Income</h3>
-            <p className="text-sm text-gray-600">Latest earnings</p>
-          </div>
-          <div className="space-y-4">
-            {recentIncome.map((item, index) => (
-                <div key={index} className="flex items-center justify-between p-4 bg-white/50 rounded-xl hover:bg-white/70 transition-colors">
-                  <div className="flex items-center space-x-4">
-                    <div className="w-12 h-12 bg-gradient-to-br from-emerald-400 to-emerald-500 rounded-xl flex items-center justify-center">
-                      <TrendingUp className="w-6 h-6 text-white" />
-                    </div>
-                    <div>
-                      <p className="font-semibold text-gray-800">{item.source ?? `Income #${item.id}`}</p>
-                      <p className="text-sm text-gray-500">
-                        {item.categoryId} • {new Date(item.date).toLocaleDateString()}
-                      </p>
-                    </div>
-                  </div>
-                  <div>
-                    <p className="text-lg font-bold text-emerald-600">+{formatMoney(item.amount)}</p>
-                  </div>
-                </div>
-            ))}
-          </div>
-        </Card>
+  return (
+    <>
+      <StatCards>
+        <StatCard main label="Received" value={formatMoney(received)}
+          note={expected > 0 ? `of about ${formatMoney(expected)} expected` : 'this month'} />
+        <StatCard label="Paychecks" value={formatMoney(total(regular))} note={`${regular.length} received`} />
+        <StatCard label="One-time income" value={formatMoney(total(oneTime))}
+          note={oneTime.length === 1 ? '1 entry' : `${oneTime.length} entries`} />
+        <StatCard label={`Compared with ${previousName}`} value={previousTotal > 0 ? formatDifference(received - previousTotal) : '-'}
+          note={previousTotal > 0 ? `${previousName} was ${formatMoney(previousTotal)}` : `Nothing recorded in ${previousName}`} />
+      </StatCards>
 
-        {/* Add Income Modal */}
-        {showModal && (
-            <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-              <div className="bg-white rounded-2xl shadow-2xl p-8 w-full max-w-md mx-4">
-                <h3 className="text-2xl font-bold text-gray-800 mb-6">{editingId === null ? 'Add' : 'Edit'} Income</h3>
-                <div className="space-y-4">
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Source</label>
-                    <input
-                        type="text"
-                        placeholder="e.g. Company XYZ - Salary"
-                        className="w-full border border-gray-300 rounded-xl px-4 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-400"
-                        value={newIncome.source}
-                        onChange={e => setNewIncome({...newIncome, source: e.target.value})}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Amount</label>
-                    <input
-                        type="number"
-                        className="w-full border border-gray-300 rounded-xl px-4 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-400"
-                        value={newIncome.amount}
-                        onChange={e => setNewIncome({...newIncome, amount: parseFloat(e.target.value)})}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Frequency</label>
-                    <select
-                        className="w-full border border-gray-300 rounded-xl px-4 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-400"
-                        value={newIncome.frequency}
-                        onChange={e => setNewIncome({...newIncome, frequency: e.target.value})}
-                    >
-                      <option>Weekly</option>
-                      <option>BiWeekly</option>
-                      <option>Monthly</option>
-                      <option>Yearly</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Category</label>
-                    <select
-                        className="w-full border border-gray-300 rounded-xl px-4 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-400"
-                        value={newIncome.categoryId}
-                        onChange={e => setNewIncome({...newIncome, categoryId: parseInt(e.target.value)})}
-                    >
-                      <option value={1}>Salary</option>
-                      <option value={2}>Interest Income</option>
-                      <option value={3}>Other Income</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Date</label>
-                    <input
-                        type="date"
-                        className="w-full border border-gray-300 rounded-xl px-4 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-400"
-                        value={newIncome.date}
-                        onChange={e => setNewIncome({...newIncome, date: e.target.value})}
-                    />
-                  </div>
-                </div>
-                {saveError && <p role="alert" className="mt-4 text-sm text-red-600">{saveError}</p>}
-                <div className="flex space-x-3 mt-6">
-                  <button
-                      onClick={() => setShowModal(false)}
-                      className="flex-1 border border-gray-300 text-gray-700 rounded-xl py-2 hover:bg-gray-50 transition-colors"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                      onClick={handleSubmit}
-                      className="flex-1 bg-gradient-to-r from-emerald-500 to-emerald-600 text-white rounded-xl py-2 hover:from-emerald-600 hover:to-emerald-700 transition-colors"
-                  >
-                    {editingId === null ? 'Save Income' : 'Save Changes'}
-                  </button>
-                </div>
-              </div>
-            </div>
-        )}
-      </div>
+      <Panel title="Paychecks" subtitle="Each paycheck is saved on its own, so nothing gets overwritten.">
+        <PaycheckTable paychecks={regular} emptyText="No paychecks yet this month. Add one when you get paid." onEdit={onEdit} onChange={onChange} />
+      </Panel>
+
+      <Panel title="One-time income" subtitle="Side jobs, gifts, refunds or anything else that isn't a regular paycheck.">
+        <PaycheckTable paychecks={oneTime} emptyText="No one-time income this month." onEdit={onEdit} onChange={onChange} />
+      </Panel>
+
+      <Panel title="Income by month" subtitle="Up to the last 12 months.">
+        {chartData.some((m) => m.paychecks + m.oneTimeIncome > 0)
+          ? <MonthChart data={chartData} series={chartSeries} stacked
+              target={chartData.some((m) => m.expectedIncome > 0) ? expectedLine : undefined} />
+          : <Empty>Your chart starts with your first paycheck.</Empty>}
+      </Panel>
+    </>
+  );
+}
+
+function PaycheckTable({ paychecks, emptyText, onEdit, onChange }: {
+  paychecks: Paycheck[]; emptyText: string; onEdit: (paycheck: Paycheck) => void; onChange: () => Promise<void>;
+}) {
+  if (paychecks.length === 0) return <Empty>{emptyText}</Empty>;
+
+  const total = paychecks.reduce((sum, paycheck) => sum + paycheck.amount, 0);
+  return (
+    <Table minWidth="min-w-[480px]"
+      columns={[{ label: 'Source', width: 'w-[42%]' }, { label: 'Date', width: 'w-[24%]' }, { label: 'Net pay' }, { label: '' }]}
+      footer={paychecks.length > 1 && <tr><th scope="row">Total</th><td /><td>{formatMoney(total)}</td><td /></tr>}>
+      {paychecks.map((paycheck) => (
+        <tr key={paycheck.id}>
+          <th scope="row">{paycheck.source}</th>
+          <td>{formatDate(paycheck.date)}</td>
+          <td className="font-bold">{formatMoney(paycheck.amount)}</td>
+          <td>
+            <EntryActions name={`${paycheck.source}, ${formatDate(paycheck.date)}`} onEdit={() => onEdit(paycheck)}
+              onDelete={async () => { await deletePaycheck(paycheck.id); await onChange(); }} />
+          </td>
+        </tr>
+      ))}
+    </Table>
+  );
+}
+
+function Plan({ sources, onEdit, onChange }: {
+  sources: IncomeSource[]; onEdit: (source: IncomeSource) => void; onChange: () => Promise<void>;
+}) {
+  return (
+    <Panel title="Income sources" subtitle="Expected amounts are only a guide. They never count as money you have.">
+      {sources.length === 0 ? <Empty>Add your job here, then record each paycheck under This Month.</Empty> : (
+        <Table columns={[{ label: 'Source', width: 'w-[30%]' }, { label: 'Expected each payday' }, { label: 'Repeats' }, { label: 'Known payday' }, { label: '' }]}>
+          {sources.map((source) => (
+            <tr key={source.id}>
+              <th scope="row">{source.source || `Income #${source.id}`}</th>
+              <td className="font-bold">{source.amount > 0 ? formatMoney(source.amount) : '-'}</td>
+              <td>{frequencyLabel(source.frequency)}</td>
+              <td>{source.date ? formatFullDate(source.date) : '-'}</td>
+              <td>
+                <EntryActions name={source.source} onEdit={() => onEdit(source)}
+                  deleteMessage="It comes out of your plan from this month on. Paychecks you already recorded stay."
+                  onDelete={async () => { await deleteIncome(source.id); await onChange(); }} />
+              </td>
+            </tr>
+          ))}
+        </Table>
+      )}
+    </Panel>
+  );
+}
+
+const NEW_SOURCE = 'new';
+
+function PaycheckForm({ paycheck, sources, month, onSaved, onClose }: {
+  paycheck: Paycheck | null; sources: IncomeSource[]; month: string;
+  onSaved: (date: string) => Promise<void>; onClose: () => void;
+}) {
+  const [type, setType] = useState(paycheck?.isOneTime ? 'one-time' : 'paycheck');
+  const [incomeId, setIncomeId] = useState(String(paycheck?.incomeId ?? sources[0]?.id ?? NEW_SOURCE));
+  const [name, setName] = useState(paycheck?.source ?? '');
+  const [frequency, setFrequency] = useState('BiWeekly');
+  const [date, setDate] = useState(paycheck?.date ?? defaultDate(month));
+  const [amount, setAmount] = useState(paycheck ? String(paycheck.amount) : '');
+
+  const isPaycheck = type === 'paycheck';
+  const isNewSource = isPaycheck && incomeId === NEW_SOURCE;
+
+  const sourceOptions = sources.map((source) => ({ value: String(source.id), label: source.source || `Income #${source.id}` }));
+  // A paycheck can belong to a job that was later removed from the plan.
+  if (paycheck?.incomeId && !sources.some((source) => source.id === paycheck.incomeId)) {
+    sourceOptions.push({ value: String(paycheck.incomeId), label: paycheck.source });
+  }
+
+  const handleSubmit = async () => {
+    const value = parseAmount(amount);
+    if (value === null || value <= 0) throw new Error('Enter an amount above $0.');
+
+    let sourceId = isPaycheck && !isNewSource ? Number(incomeId) : null;
+    if (isNewSource) {
+      const source = await createIncome({ source: name.trim(), amount: value, frequency, categoryId: 1, date });
+      sourceId = source.id;
+      // If saving the paycheck fails next, trying again must not add the job twice.
+      setIncomeId(String(source.id));
+      sources.push(source);
+    }
+
+    const entry = { incomeId: sourceId, source: name.trim(), amount: value, date };
+    await (paycheck ? updatePaycheck(paycheck.id, entry) : createPaycheck(entry));
+    await onSaved(date);
+  };
+
+  return (
+    <FormModal title={paycheck ? 'Edit Income' : 'Add Income'} onSubmit={handleSubmit} onClose={onClose}>
+      <SelectField label="Paycheck or one time?" value={type} onChange={setType}
+        options={[{ value: 'paycheck', label: 'Paycheck' }, { value: 'one-time', label: 'One time' }]} />
+      {isPaycheck && (
+        <SelectField label="Source" value={incomeId} onChange={(value) => { setIncomeId(value); setName(''); }}
+          options={[...sourceOptions, { value: NEW_SOURCE, label: 'Add a new source' }]} />
+      )}
+      {(!isPaycheck || isNewSource) && (
+        <TextField label={isPaycheck ? 'Name of the new source' : 'Source'} value={name} onChange={setName} required
+          placeholder={isPaycheck ? 'e.g. Main job' : 'e.g. Side job'} />
+      )}
+      {isNewSource && <SelectField label="How often are you paid?" value={frequency} onChange={setFrequency} options={FREQUENCIES} />}
+      <DateField label="Date" value={date} onChange={setDate} />
+      <MoneyField label="Net pay" value={amount} onChange={setAmount} hint="What actually reached your bank." />
+      <FormNote>
+        {isNewSource ? 'This also adds the source to your Monthly Plan.'
+          : isPaycheck ? `Goes under Paychecks for ${monthName(date || month)}.`
+          : `Goes under One-time income and only counts in ${monthName(date || month)}.`}
+      </FormNote>
+    </FormModal>
+  );
+}
+
+function SourceForm({ source, month, onSaved, onClose }: {
+  source: IncomeSource | null; month: string; onSaved: () => Promise<void>; onClose: () => void;
+}) {
+  const [name, setName] = useState(source?.source ?? '');
+  const [amount, setAmount] = useState(source && source.amount > 0 ? String(source.amount) : '');
+  const [frequency, setFrequency] = useState(source?.frequency ?? 'BiWeekly');
+  const [date, setDate] = useState(source ? source.date ?? '' : defaultDate(month));
+
+  const handleSubmit = async () => {
+    const entry = {
+      source: name.trim(), amount: parseAmount(amount) ?? 0, frequency, categoryId: source?.categoryId ?? 1, date: date || null,
+    };
+    await (source ? updateIncome(source.id, entry) : createIncome(entry));
+    await onSaved();
+  };
+
+  return (
+    <FormModal title={source ? 'Edit Income Source' : 'Add Income Source'} onSubmit={handleSubmit} onClose={onClose}>
+      <TextField label="Name" value={name} onChange={setName} placeholder="e.g. Main job" required />
+      <SelectField label="How often are you paid?" value={frequency} onChange={setFrequency} options={FREQUENCIES} />
+      <DateField label="Any payday" value={date} onChange={setDate} required={frequency.endsWith('ekly')}
+        hint="A recent or upcoming one. The app works out the rest from it." />
+      <MoneyField label="Expected each payday (optional)" value={amount} onChange={setAmount} required={false}
+        hint="If your hours change, use a typical or low paycheck." />
+    </FormModal>
   );
 }

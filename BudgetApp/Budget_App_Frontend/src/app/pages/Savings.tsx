@@ -1,395 +1,261 @@
-import {useState, useEffect} from 'react';
-import {getSavings, createSaving, updateSaving, deleteSaving } from "../../services/savingService";
-import {Saving as SavingType} from "../../types/saving";
-import { formatMoney, sumMonthly } from '../../utils/money';
-import { Card } from '../components/ui/card';
+import { useState } from 'react';
+import { Plus } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { EntryActions } from '../components/EntryActions';
-import { Plus, PiggyBank, Target, TrendingUp, DollarSign } from 'lucide-react';
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+import { DateField, FormModal, MoneyField, SelectField, TextField } from '../components/Form';
+import { Empty, ErrorText, PageHeader, Panel, StatCard, StatCards, Table, View, ViewSwitch } from '../components/Page';
+import { useLoad } from '../../hooks/useLoad';
+import { useMonth } from '../../hooks/useMonth';
+import {
+  createDeposit, createSaving, deleteDeposit, deleteSaving, getSavings, getSavingsMonth, updateDeposit, updateSaving,
+} from '../../services/savingService';
+import { Deposit, Saving, SavingsMonth } from '../../types/saving';
+import { defaultDate, formatDate, formatFullDate, monthName, monthOf } from '../../utils/dates';
+import { formatMoney, FREQUENCIES, frequencyLabel, parseAmount } from '../../utils/money';
 
-const emptySaving = () => ({
-  goalName: '',
-  amount: 0,
-  frequency: 'Monthly',
-  categoryId: 18,
-  targetAmount: 0,
-  currentAmount: 0,
-  deadline: '',
-  priority: 'Medium',
-});
+const categoryOptions = [
+  { value: '18', label: 'Savings' },
+  { value: '19', label: 'Investments' },
+  { value: '20', label: 'Emergency' },
+  { value: '21', label: 'Retirement' },
+  { value: '22', label: 'Other Savings' },
+];
+const priorityOptions = ['High', 'Medium', 'Low'].map((value) => ({ value, label: value }));
 
-  export function Savings() {
-    const [savings, setSavings] = useState<SavingType[]>([]);
-    const [showModal, setShowModal] = useState(false);
-    const [newGoal, setNewGoal] = useState(emptySaving);
-    // null means the form is adding a new entry rather than changing an existing one.
-    const [editingId, setEditingId] = useState<number | null>(null);
-    const [saveError, setSaveError] = useState('');
-    const refresh = async () => setSavings(await getSavings());
+const goalName = (goal: Saving) => goal.goalName || `Goal #${goal.id}`;
 
-    const openAddForm = () => {
-      setEditingId(null);
-      setNewGoal(emptySaving());
-      setSaveError('');
-      setShowModal(true);
-    };
+// goalId starts the form on a certain goal. deposit opens it to change one.
+type EditingDeposit = { goalId?: number; deposit?: Deposit } | null;
 
-    const openEditForm = (saving: SavingType) => {
-      setEditingId(saving.id);
-      setNewGoal({
-        goalName: saving.goalName ?? '',
-        amount: saving.amount,
-        frequency: saving.frequency,
-        categoryId: saving.categoryId,
-        targetAmount: saving.targetAmount,
-        currentAmount: saving.currentAmount,
-        deadline: saving.deadline ?? '',
-        priority: saving.priority ?? 'Medium',
-      });
-      setSaveError('');
-      setShowModal(true);
-    };
+export function Savings() {
+  const { month, setMonth } = useMonth();
+  const [view, setView] = useState<View>('month');
+  const [editingDeposit, setEditingDeposit] = useState<EditingDeposit>(null);
+  const [editingGoal, setEditingGoal] = useState<Saving | 'new' | null>(null);
 
-    const handleSubmit = async () => {
-      setSaveError('');
-      try {
-        if (editingId === null) {
-          await createSaving(newGoal);
-        } else {
-          await updateSaving(editingId, newGoal);
-        }
-        await refresh();
-        setShowModal(false);
-      } catch (err) {
-        // Leave the form open so nothing typed is lost.
-        setSaveError(err instanceof Error ? err.message : 'Could not save.');
-      }
-    };
+  const { data, error, reload } = useLoad(async () => {
+    const [goals, savingsMonth] = await Promise.all([getSavings(), getSavingsMonth(month)]);
+    return { goals, savingsMonth };
+  }, [month]);
 
-    const handleDelete = async (id: number) => {
-      await deleteSaving(id);
-      await refresh();
-    };
-    useEffect(() => {
-      getSavings().then(data => setSavings(data))
-    }, []);
-    
-    const colors = [
-      'from-cyan-500 to-cyan-600',
-      'from-amber-500 to-amber-600',
-      'from-purple-500 to-purple-600',
-      'from-emerald-500 to-emerald-600',
-    ]
-    const savingsGoals = savings.map((saving, index) => ({
-      saving,
-      name: saving.goalName || `Goal #${saving.id}`,
-      target: saving.targetAmount,
-      current: saving.currentAmount,
-      deadline: saving.deadline,
-      priority: saving.priority,
-      color: colors[index % colors.length],
-    }));
-    const savingsProgress: {month: string; amount: number}[] = [];
-      const savingsTips : string[] = [];
-      const totalSavings = savingsGoals.reduce((sum, goal) => sum + goal.current, 0);
-      const totalGoals = savingsGoals.reduce((sum, goal) => sum + goal.target, 0);
-      const overallProgress = totalGoals > 0 ? ((totalSavings / totalGoals) * 100).toFixed(1) : '0.0';
-    
-    return (
-        <div className="space-y-6">
-          {/* Page Header */}
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-3xl font-bold text-gray-800 mb-2">Savings</h2>
-              <p className="text-gray-600">Track your savings goals and progress</p>
-            </div>
-            <Button
-                onClick={openAddForm}
-                className="bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white shadow-lg">
-              <Plus className="w-4 h-4 mr-2"/>
-              Add Goal
-            </Button>
-          </div>
+  if (!data) return <ErrorText>{error}</ErrorText>;
 
-          {/* Summary Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-            <Card className="p-6 bg-gradient-to-br from-amber-500 to-amber-600 text-white border-none shadow-xl">
-              <div className="flex items-start justify-between mb-4">
-                <div className="w-12 h-12 bg-white/20 rounded-xl flex items-center justify-center backdrop-blur-sm">
-                  <PiggyBank className="w-6 h-6"/>
-                </div>
-              </div>
-              <div className="space-y-1">
-                <p className="text-amber-100 text-sm font-medium">Total Savings</p>
-                <p className="text-3xl font-bold">{formatMoney(totalSavings)}</p>
-              </div>
-            </Card>
+  const { goals, savingsMonth } = data;
+  const canDeposit = view === 'month' && goals.length > 0;
 
-            <Card className="p-6 bg-gradient-to-br from-cyan-500 to-cyan-600 text-white border-none shadow-xl">
-              <div className="flex items-start justify-between mb-4">
-                <div className="w-12 h-12 bg-white/20 rounded-xl flex items-center justify-center backdrop-blur-sm">
-                  <Target className="w-6 h-6"/>
-                </div>
-              </div>
-              <div className="space-y-1">
-                <p className="text-cyan-100 text-sm font-medium">Overall Progress</p>
-                <p className="text-3xl font-bold">{overallProgress}%</p>
-              </div>
-            </Card>
+  // Follow a deposit to its own month, so it doesn't seem to disappear after saving.
+  const afterDepositSaved = async (date: string) => {
+    if (monthOf(date) !== month) setMonth(monthOf(date));
+    else await reload();
+  };
 
-            <Card className="p-6 bg-gradient-to-br from-purple-500 to-purple-600 text-white border-none shadow-xl">
-              <div className="flex items-start justify-between mb-4">
-                <div className="w-12 h-12 bg-white/20 rounded-xl flex items-center justify-center backdrop-blur-sm">
-                  <DollarSign className="w-6 h-6"/>
-                </div>
-              </div>
-              <div className="space-y-1">
-                <p className="text-purple-100 text-sm font-medium">Monthly Savings</p>
-                <p className="text-3xl font-bold">{formatMoney(sumMonthly(savings))}</p>
-              </div>
-            </Card>
+  return (
+    <div className="space-y-6">
+      <PageHeader title="Savings"
+        subtitle={view === 'month' ? `What you planned to save and what you put in for ${monthName(month)}` : 'Your goals and how much goes in each month'}>
+        <ViewSwitch view={view} onChange={setView} />
+        <Button size="lg" className="font-semibold" onClick={() => (canDeposit ? setEditingDeposit({}) : setEditingGoal('new'))}>
+          <Plus /> {canDeposit ? 'Deposit' : 'Goal'}
+        </Button>
+      </PageHeader>
+      <ErrorText>{error}</ErrorText>
 
-            <Card className="p-6 bg-gradient-to-br from-emerald-500 to-emerald-600 text-white border-none shadow-xl">
-              <div className="flex items-start justify-between mb-4">
-                <div className="w-12 h-12 bg-white/20 rounded-xl flex items-center justify-center backdrop-blur-sm">
-                  <TrendingUp className="w-6 h-6"/>
-                </div>
-              </div>
-              <div className="space-y-1">
-                <p className="text-emerald-100 text-sm font-medium">Active Goals</p>
-                <p className="text-3xl font-bold">{savingsGoals.length}</p>
-              </div>
-            </Card>
-          </div>
+      {view === 'month'
+        ? <ThisMonth month={month} goals={goals} savingsMonth={savingsMonth} onEdit={setEditingDeposit} onChange={reload} />
+        : <Plan goals={goals} onEdit={setEditingGoal} onChange={reload} />}
 
-          {/* Savings Growth Chart */}
-          <Card className="p-6 bg-white/80 backdrop-blur-lg border-white/20 shadow-xl">
-            <div className="mb-6">
-              <h3 className="text-xl font-bold text-gray-800 mb-1">Savings Growth</h3>
-              <p className="text-sm text-gray-600">Your total savings over time</p>
-            </div>
-            <ResponsiveContainer width="100%" height={300}>
-              <LineChart data={savingsProgress}>
-                <defs>
-                  <linearGradient id="savingsGradient" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#f59e0b" stopOpacity={0.8}/>
-                    <stop offset="95%" stopColor="#f59e0b" stopOpacity={0.1}/>
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb"/>
-                <XAxis dataKey="month" stroke="#6b7280"/>
-                <YAxis stroke="#6b7280"/>
-                <Tooltip
-                    contentStyle={{
-                      backgroundColor: 'rgba(255, 255, 255, 0.95)',
-                      border: 'none',
-                      borderRadius: '12px',
-                      boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)',
-                    }}
-                />
-                <Line
-                    type="monotone"
-                    dataKey="amount"
-                    stroke="#f59e0b"
-                    strokeWidth={3}
-                    fill="url(#savingsGradient)"
-                    dot={{fill: '#f59e0b', r: 6}}
-                    activeDot={{r: 8}}
-                    name="Total Savings"
-                />
-              </LineChart>
-            </ResponsiveContainer>
-          </Card>
+      {editingDeposit && (
+        <DepositForm editing={editingDeposit} goals={goals} month={month}
+          onSaved={afterDepositSaved} onClose={() => setEditingDeposit(null)} />
+      )}
+      {editingGoal && (
+        <GoalForm goal={editingGoal === 'new' ? null : editingGoal} onSaved={reload} onClose={() => setEditingGoal(null)} />
+      )}
+    </div>
+  );
+}
 
-          {/* Savings Goals */}
-          <Card className="p-6 bg-white/80 backdrop-blur-lg border-white/20 shadow-xl">
-            <div className="mb-6">
-              <h3 className="text-xl font-bold text-gray-800 mb-1">Savings Goals</h3>
-              <p className="text-sm text-gray-600">Track progress towards your financial goals</p>
-            </div>
-            <div className="space-y-6">
-              {savingsGoals.map(goal => {
-                const progress = (goal.current / goal.target) * 100;
-                const remaining = goal.target - goal.current;
-                return (
-                    <div key={goal.saving.id} className="space-y-3">
-                      <div className="flex items-start justify-between">
-                        <div>
-                          <h4 className="font-bold text-lg text-gray-800">{goal.name}</h4>
-                          <div className="flex items-center space-x-3 mt-1">
-                      <span className="text-sm text-gray-600">
-                        {formatMoney(goal.current)} of {formatMoney(goal.target)}
-                      </span>
-                            <span
-                                className={`text-xs px-2 py-1 rounded-lg ${
-                                    goal.priority === 'High'
-                                        ? 'bg-red-100 text-red-700'
-                                        : 'bg-amber-100 text-amber-700'
-                                }`}
-                            >
-                        {goal.priority} Priority
-                      </span>
-                          </div>
-                        </div>
-                        <div className="flex items-start space-x-4">
-                          <div className="text-right">
-                            <p className="text-2xl font-bold bg-gradient-to-r from-amber-600 to-orange-600 bg-clip-text text-transparent">
-                              {progress.toFixed(0)}%
-                            </p>
-                            <p className="text-sm text-gray-500">{goal.deadline}</p>
-                          </div>
-                          <EntryActions
-                              name={goal.name}
-                              onEdit={() => openEditForm(goal.saving)}
-                              onDelete={() => handleDelete(goal.saving.id)}
-                          />
-                        </div>
-                      </div>
-                      <div className="relative">
-                        <div className="w-full bg-gray-200 rounded-full h-4 overflow-hidden">
-                          <div
-                              className={`h-4 bg-gradient-to-r ${goal.color} rounded-full transition-all duration-500 shadow-lg`}
-                              style={{width: `${Math.min(progress, 100)}%`}}
-                          ></div>
-                        </div>
-                      </div>
-                      <p className="text-sm text-gray-600">
-                        {formatMoney(remaining)} remaining to reach your goal
-                      </p>
-                    </div>
-                );
-              })}
-            </div>
-          </Card>
+function ThisMonth({ month, goals, savingsMonth, onEdit, onChange }: {
+  month: string; goals: Saving[]; savingsMonth: SavingsMonth;
+  onEdit: (editing: EditingDeposit) => void; onChange: () => Promise<void>;
+}) {
+  const { deposits, planned } = savingsMonth;
+  const putInto = (goalId: number) =>
+    deposits.filter((deposit) => deposit.savingId === goalId).reduce((sum, deposit) => sum + deposit.amount, 0);
 
-          {/* Savings Tips */}
-          <Card className="p-6 bg-gradient-to-br from-emerald-50 to-cyan-50 border border-emerald-200 shadow-xl">
-            <div className="mb-4">
-              <h3 className="text-xl font-bold text-gray-800 mb-1">💡 Savings Insights</h3>
-              <p className="text-sm text-gray-600">Personalized tips to boost your savings</p>
-            </div>
-            <div className="space-y-3">
-              {savingsTips.map((tip, index) => (
-                  <div
-                      key={index}
-                      className="p-4 bg-white/70 rounded-xl border border-emerald-200 hover:bg-white transition-colors"
-                  >
-                    <p className="text-gray-700">{tip}</p>
-                  </div>
-              ))}
-            </div>
-          </Card>
-          {showModal && (
-              <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-                <div className="bg-white rounded-2xl shadow-2xl p-8 w-full max-w-md mx-4">
-                  <h3 className="text-2xl font-bold text-gray-800 mb-6">{editingId === null ? 'Add' : 'Edit'} Savings Goal</h3>
-                  <div className="space-y-4">
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1">Goal Name</label>
-                      <input
-                          type="text"
-                          className="w-full border border-gray-300 rounded-xl px-4 py-2 focus:outline-none focus:ring-2 focus:ring-amber-400"
-                          value={newGoal.goalName}
-                          onChange={e => setNewGoal({...newGoal, goalName: e.target.value})}
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1">Amount</label>
-                      <input
-                          type="number"
-                          className="w-full border border-gray-300 rounded-xl px-4 py-2 focus:outline-none focus:ring-2 focus:ring-amber-400"
-                          value={newGoal.amount}
-                          onChange={e => setNewGoal({...newGoal, amount: parseFloat(e.target.value)})}
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1">Frequency</label>
-                      <select
-                          className="w-full border border-gray-300 rounded-xl px-4 py-2 focus:outline-none focus:ring-2 focus:ring-amber-400"
-                          value={newGoal.frequency}
-                          onChange={e => setNewGoal({...newGoal, frequency: e.target.value})}
-                      >
-                        <option>Weekly</option>
-                        <option>BiWeekly</option>
-                        <option>Monthly</option>
-                        <option>Yearly</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1">Category</label>
-                      <select
-                          className="w-full border border-gray-300 rounded-xl px-4 py-2 focus:outline-none focus:ring-2 focus:ring-amber-400"
-                          value={newGoal.categoryId}
-                          onChange={e => setNewGoal({...newGoal, categoryId: parseInt(e.target.value)})}
-                      >
-                        <option value={18}>Savings</option>
-                        <option value={19}>Investments</option>
-                        <option value={20}>Emergency</option>
-                        <option value={21}>Retirement</option>
-                        <option value={22}>Other Savings</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1">Target Amount</label>
-                      <input
-                          type="number"
-                          className="w-full border border-gray-300 rounded-xl px-4 py-2 focus:outline-none focus:ring-2 focus:ring-amber-400"
-                          value={newGoal.targetAmount}
-                          onChange={e => setNewGoal({...newGoal, targetAmount: parseFloat(e.target.value)})}
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1">Current Amount</label>
-                      <input
-                          type="number"
-                          className="w-full border border-gray-300 rounded-xl px-4 py-2 focus:outline-none focus:ring-2 focus:ring-amber-400"
-                          value={newGoal.currentAmount}
-                          onChange={e => setNewGoal({...newGoal, currentAmount: parseFloat(e.target.value)})}
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1">Deadline</label>
-                      <input
-                          type="text"
-                          placeholder="e.g. Dec 2026"
-                          className="w-full border border-gray-300 rounded-xl px-4 py-2 focus:outline-none focus:ring-2 focus:ring-amber-400"
-                          value={newGoal.deadline}
-                          onChange={e => setNewGoal({...newGoal, deadline: e.target.value})}
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1">Priority</label>
-                      <select
-                          className="w-full border border-gray-300 rounded-xl px-4 py-2 focus:outline-none focus:ring-2 focus:ring-amber-400"
-                          value={newGoal.priority}
-                          onChange={e => setNewGoal({...newGoal, priority: e.target.value})}
-                      >
-                        <option>High</option>
-                        <option>Medium</option>
-                        <option>Low</option>
-                      </select>
-                    </div>
-                  </div>
-                  {saveError && <p role="alert" className="mt-4 text-sm text-red-600">{saveError}</p>}
-                  <div className="flex space-x-3 mt-6">
-                    <button
-                        onClick={() => setShowModal(false)}
-                        className="flex-1 border border-gray-300 text-gray-700 rounded-xl py-2 hover:bg-gray-50 transition-colors"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                        onClick={handleSubmit}
-                        className="flex-1 bg-gradient-to-r from-amber-500 to-amber-600 text-white rounded-xl py-2 hover:from-amber-600 hover:to-amber-700 transition-colors"
-                    >
-                      {editingId === null ? 'Save Goal' : 'Save Changes'}
-                    </button>
-                  </div>
-                </div>
-              </div>
-          )}
-        </div>
-    );
+  const totalPlanned = Object.values(planned).reduce((sum, amount) => sum + amount, 0);
+  const totalPutIn = deposits.reduce((sum, deposit) => sum + deposit.amount, 0);
+  const short = totalPlanned - totalPutIn;
+
+  if (goals.length === 0 && deposits.length === 0) {
+    return <Panel title="No goals yet"><Empty>Use + Goal to add something you're saving for.</Empty></Panel>;
   }
 
+  return (
+    <>
+      <StatCards>
+        <StatCard main label="Put in this month" value={formatMoney(totalPutIn)} note={`of ${formatMoney(totalPlanned)} planned`} />
+        <StatCard label={short >= 0 ? 'Left to reach your plan' : 'Above your plan'} value={formatMoney(Math.abs(short))}
+          note="Next month starts with your full plan" />
+        <StatCard label="Total saved" value={formatMoney(goals.reduce((sum, goal) => sum + goal.balance, 0))}
+          note={goals.length === 1 ? 'in 1 goal' : `across ${goals.length} goals`} />
+      </StatCards>
+
+      <div className="grid gap-6 md:grid-cols-2">
+        {goals.map((goal) => {
+          const plan = planned[goal.id] ?? 0;
+          const putIn = putInto(goal.id);
+          const percent = goal.targetAmount > 0 ? Math.min(Math.max((goal.balance / goal.targetAmount) * 100, 0), 100) : null;
+          return (
+            <Panel key={goal.id} title={goalName(goal)} subtitle={goal.deadline ? `Goal date ${formatFullDate(goal.deadline)}` : undefined}
+              actions={<Button className="font-semibold" onClick={() => onEdit({ goalId: goal.id })}>Add deposit</Button>}>
+              <dl className="mb-4 grid grid-cols-3 gap-3 tabular-nums">
+                <Figure label="Planned" value={plan} />
+                <Figure label="Put in" value={putIn} />
+                <Figure label={putIn > plan ? 'Extra' : 'Still to go'} value={Math.abs(plan - putIn)} />
+              </dl>
+              {percent !== null && (
+                <div role="img" aria-label={`${Math.floor(percent)}% of the goal`} className="h-3 overflow-hidden rounded-full bg-secondary">
+                  <div className="h-full bg-chart-4" style={{ width: `${percent}%` }} />
+                </div>
+              )}
+              <p className="mt-2 text-sm text-muted-foreground">
+                <b className="text-foreground">{formatMoney(goal.balance)}</b> saved
+                {percent !== null && ` of ${formatMoney(goal.targetAmount)} (${Math.floor(percent)}%)`}
+              </p>
+            </Panel>
+          );
+        })}
+      </div>
+
+      <Panel title={`${monthName(month)} deposits`} subtitle="Goal balances add up from these, so you never update them by hand.">
+        {deposits.length === 0 ? <Empty>Nothing put in yet this month.</Empty> : (
+          <Table minWidth="min-w-[480px]"
+            columns={[{ label: 'Goal', width: 'w-[42%]' }, { label: 'Date', width: 'w-[24%]' }, { label: 'Amount' }, { label: '' }]}
+            footer={deposits.length > 1 && <tr><th scope="row">Total</th><td /><td>{formatMoney(totalPutIn)}</td><td /></tr>}>
+            {deposits.map((deposit) => {
+              const name = deposit.goalName || `Goal #${deposit.savingId}`;
+              return (
+                <tr key={deposit.id}>
+                  <th scope="row">{name}</th>
+                  <td>{formatDate(deposit.date)}</td>
+                  <td className="font-bold">{formatMoney(deposit.amount)}{deposit.amount < 0 && ' taken out'}</td>
+                  <td>
+                    <EntryActions name={`${name}, ${formatDate(deposit.date)}`}
+                      // Deposits into a goal that was removed can still be deleted, but not edited.
+                      onEdit={goals.some((goal) => goal.id === deposit.savingId) ? () => onEdit({ deposit }) : undefined}
+                      onDelete={async () => { await deleteDeposit(deposit.id); await onChange(); }} />
+                  </td>
+                </tr>
+              );
+            })}
+          </Table>
+        )}
+      </Panel>
+    </>
+  );
+}
+
+const Figure = ({ label, value }: { label: string; value: number }) => (
+  <div>
+    <dt className="text-sm text-muted-foreground">{label}</dt>
+    <dd className="text-xl font-bold">{formatMoney(value)}</dd>
+  </div>
+);
+
+function Plan({ goals, onEdit, onChange }: {
+  goals: Saving[]; onEdit: (goal: Saving) => void; onChange: () => Promise<void>;
+}) {
+  return (
+    <Panel title="Savings goals" subtitle="Changes apply to this month and later. Past months stay the same.">
+      {goals.length === 0 ? <Empty>Use + Goal to add something you're saving for.</Empty> : (
+        <Table minWidth="min-w-[760px]" columns={[
+          { label: 'Goal', width: 'w-[26%]' }, { label: 'Put in' }, { label: 'Repeats' }, { label: 'Target' },
+          { label: 'Starting amount' }, { label: 'Priority' }, { label: '' },
+        ]}>
+          {goals.map((goal) => (
+            <tr key={goal.id}>
+              <th scope="row">{goalName(goal)}</th>
+              <td className="font-bold">{formatMoney(goal.amount)}</td>
+              <td>{frequencyLabel(goal.frequency)}</td>
+              <td>{goal.targetAmount > 0 ? formatMoney(goal.targetAmount) : '-'}</td>
+              <td>{formatMoney(goal.currentAmount)}</td>
+              <td>{goal.priority ?? '-'}</td>
+              <td>
+                <EntryActions name={goalName(goal)} onEdit={() => onEdit(goal)}
+                  deleteMessage="It comes out of your plan from this month on. Deposits you already made stay in past months."
+                  onDelete={async () => { await deleteSaving(goal.id); await onChange(); }} />
+              </td>
+            </tr>
+          ))}
+        </Table>
+      )}
+    </Panel>
+  );
+}
+
+function DepositForm({ editing, goals, month, onSaved, onClose }: {
+  editing: NonNullable<EditingDeposit>; goals: Saving[]; month: string;
+  onSaved: (date: string) => Promise<void>; onClose: () => void;
+}) {
+  const { deposit } = editing;
+  const [type, setType] = useState(deposit && deposit.amount < 0 ? 'out' : 'in');
+  const [savingId, setSavingId] = useState(String(deposit?.savingId ?? editing.goalId ?? goals[0].id));
+  const [amount, setAmount] = useState(deposit ? String(Math.abs(deposit.amount)) : '');
+  const [date, setDate] = useState(deposit?.date ?? defaultDate(month));
+
+  const handleSubmit = async () => {
+    const value = parseAmount(amount);
+    if (value === null || value <= 0) throw new Error('Enter an amount above $0.');
+
+    const entry = { savingId: Number(savingId), amount: type === 'out' ? -value : value, date };
+    await (deposit ? updateDeposit(deposit.id, entry) : createDeposit(entry));
+    await onSaved(date);
+  };
+
+  return (
+    <FormModal title={deposit ? 'Edit Deposit' : 'Add Deposit'} onSubmit={handleSubmit} onClose={onClose}>
+      <SelectField label="Goal" value={savingId} onChange={setSavingId}
+        options={goals.map((goal) => ({ value: String(goal.id), label: goalName(goal) }))} />
+      <SelectField label="Putting in or taking out?" value={type} onChange={setType}
+        options={[{ value: 'in', label: 'Putting money in' }, { value: 'out', label: 'Taking money out' }]} />
+      <MoneyField label="Amount" value={amount} onChange={setAmount} />
+      <DateField label="Date" value={date} onChange={setDate} />
+    </FormModal>
+  );
+}
+
+function GoalForm({ goal, onSaved, onClose }: { goal: Saving | null; onSaved: () => Promise<void>; onClose: () => void }) {
+  const [name, setName] = useState(goal?.goalName ?? '');
+  const [categoryId, setCategoryId] = useState(String(goal?.categoryId ?? 18));
+  const [amount, setAmount] = useState(String(goal?.amount ?? ''));
+  const [frequency, setFrequency] = useState(goal?.frequency ?? 'Monthly');
+  const [target, setTarget] = useState(goal && goal.targetAmount > 0 ? String(goal.targetAmount) : '');
+  const [starting, setStarting] = useState(goal && goal.currentAmount > 0 ? String(goal.currentAmount) : '');
+  const [deadline, setDeadline] = useState(goal?.deadline ?? '');
+  const [priority, setPriority] = useState(goal?.priority ?? 'Medium');
+
+  const handleSubmit = async () => {
+    const entry = {
+      goalName: name.trim(), categoryId: Number(categoryId), amount: parseAmount(amount) ?? 0, frequency,
+      targetAmount: parseAmount(target) ?? 0, currentAmount: parseAmount(starting) ?? 0, deadline, priority,
+    };
+    await (goal ? updateSaving(goal.id, entry) : createSaving(entry));
+    await onSaved();
+  };
+
+  return (
+    <FormModal title={goal ? 'Edit Goal' : 'Add Goal'} onSubmit={handleSubmit} onClose={onClose}>
+      <TextField label="Name" value={name} onChange={setName} placeholder="e.g. Emergency fund" required />
+      <div className="grid grid-cols-2 gap-3">
+        <MoneyField label="Plan to put in" value={amount} onChange={setAmount} />
+        <SelectField label="Repeats" value={frequency} onChange={setFrequency} options={FREQUENCIES} />
+        <MoneyField label="Target (optional)" value={target} onChange={setTarget} required={false} />
+        <MoneyField label="Already saved" value={starting} onChange={setStarting} required={false} />
+        <SelectField label="Category" value={categoryId} onChange={setCategoryId} options={categoryOptions} />
+        <SelectField label="Priority" value={priority} onChange={setPriority} options={priorityOptions} />
+      </div>
+      <DateField label="Goal date (optional)" value={deadline} onChange={setDeadline} required={false} />
+    </FormModal>
+  );
+}

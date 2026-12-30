@@ -1,31 +1,3 @@
-// Yearly occurrences divided by 12, because months aren't exactly four weeks long:
-// treating biweekly pay as "twice a month" would miss two paychecks a year.
-const TIMES_PER_YEAR: Record<string, number> = {
-  Daily: 365,
-  Weekly: 52,
-  BiWeekly: 26,
-  SemiMonthly: 24,
-  Monthly: 12,
-  Quarterly: 4,
-  Yearly: 1,
-  Annually: 1,
-};
-
-interface RecurringEntry {
-  amount: number;
-  frequency: string;
-}
-
-// An unknown frequency counts as monthly so the entry still shows up in the totals.
-export function toMonthly({ amount, frequency }: RecurringEntry): number {
-  return (amount * (TIMES_PER_YEAR[frequency] ?? 12)) / 12;
-}
-
-// Adds the exact values and leaves rounding to formatMoney, so rounding errors don't pile up.
-export function sumMonthly(entries: RecurringEntry[]): number {
-  return entries.reduce((sum, entry) => sum + toMonthly(entry), 0);
-}
-
 export function formatMoney(value: number): string {
   const rounded = Math.round(value * 100) / 100;
   return new Intl.NumberFormat('en-US', {
@@ -34,5 +6,29 @@ export function formatMoney(value: number): string {
     // Whole amounts stay short ($4,500), but cents always show both digits ($2,166.70).
     minimumFractionDigits: Number.isInteger(rounded) ? 0 : 2,
     maximumFractionDigits: 2,
-  }).format(rounded);
+  }).format(rounded === 0 ? 0 : rounded); // turns -0 into 0
 }
+
+// "+$10", "-$35", or "-" when there is no difference.
+export function formatDifference(value: number): string {
+  const rounded = Math.round(value * 100) / 100;
+  if (rounded === 0) return '-';
+  return `${rounded > 0 ? '+' : '-'}${formatMoney(Math.abs(rounded))}`;
+}
+
+// Number inputs give text. Returns null for anything that isn't a usable amount.
+export function parseAmount(text: string): number | null {
+  if (text.trim() === '') return null;
+  const value = Number(text);
+  return Number.isFinite(value) ? Math.round(value * 100) / 100 : null;
+}
+
+export const FREQUENCIES = [
+  { value: 'Weekly', label: 'Weekly' },
+  { value: 'BiWeekly', label: 'Every 2 weeks' },
+  { value: 'Monthly', label: 'Monthly' },
+  { value: 'Yearly', label: 'Yearly' },
+];
+
+export const frequencyLabel = (value: string) =>
+  FREQUENCIES.find((frequency) => frequency.value === value)?.label ?? value;

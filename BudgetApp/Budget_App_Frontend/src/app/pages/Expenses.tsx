@@ -1,377 +1,384 @@
-import {useState, useEffect} from 'react';
-import {getExpense, createExpense, updateExpense, deleteExpense} from '../../services/expenseService';
-import {Expense as ExpenseType} from "../../types/expense";
-import { formatMoney, sumMonthly, toMonthly } from '../../utils/money';
-import { Card } from '../components/ui/card';
+import { KeyboardEvent, useEffect, useState } from 'react';
+import { Check, Plus } from 'lucide-react';
 import { Button } from '../components/ui/button';
+import { CategoryBars, fromFirstUsedMonth, MonthChart } from '../components/Charts';
 import { EntryActions } from '../components/EntryActions';
-import { Plus, TrendingDown, Home, ShoppingCart, Car, Zap, Coffee, MoreHorizontal } from 'lucide-react';
-import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+import { DateField, FormModal, FormNote, MoneyField, SelectField, TextField } from '../components/Form';
+import { Difference, Empty, ErrorText, PageHeader, Panel, StatCard, StatCards, Table, View, ViewSwitch } from '../components/Page';
+import { useLoad } from '../../hooks/useLoad';
+import { useMonth } from '../../hooks/useMonth';
+import { getHistory } from '../../services/budgetService';
+import {
+  createExpense, createOneTimeExpense, deleteExpense, getBills, getExpenses, removeBill, setBillActual, setBillPaid,
+  updateExpense, updateOneTimeExpense,
+} from '../../services/expenseService';
+import { MonthHistory } from '../../types/budget';
+import { Bill, Expense } from '../../types/expense';
+import { categoryName, EXPENSE_CATEGORIES, EXPENSE_GROUPS, totalsByGroup } from '../../utils/categories';
+import { defaultDate, formatDate, formatFullDate, monthName, monthOf, ordinal } from '../../utils/dates';
+import { formatMoney, FREQUENCIES, frequencyLabel, parseAmount } from '../../utils/money';
 
-// A function, not a constant, so the default date is today even if the app stays open overnight.
-const emptyExpense = () => ({
-  description: '',
-  amount: 0,
-  frequency: 'Monthly',
-  categoryId: 4,
-  date: new Date().toISOString().split('T')[0],
-  trend: '0%',
-});
+const OTHER = 19;
+const categoryOptions = [...EXPENSE_CATEGORIES]
+  .sort((a, b) => (a.id === OTHER ? 1 : b.id === OTHER ? -1 : a.name.localeCompare(b.name)))
+  .map((category) => ({ value: String(category.id), label: category.name }));
+
+const dayOptions = [
+  { value: '', label: 'No set date' },
+  ...Array.from({ length: 31 }, (_, i) => ({ value: String(i + 1), label: ordinal(i + 1) })),
+];
+const monthOptions = Array.from({ length: 12 }, (_, i) => ({
+  value: String(i + 1), label: monthName(`2000-${String(i + 1).padStart(2, '0')}`),
+}));
+
+const chartSeries = EXPENSE_GROUPS.map((group) => ({ key: group.name, name: group.name, color: group.color }));
+
+const isWeekly = (frequency: string) => frequency === 'Weekly' || frequency === 'BiWeekly';
+
+// What the form is open for: something new, a bill in the plan, or a one-time expense.
+type Editing = { kind: 'new' } | { kind: 'plan'; expense: Expense } | { kind: 'one-time'; bill: Bill } | null;
 
 export function Expenses() {
-  const [expenses, setExpenses] = useState<ExpenseType[]>([]);
-  const [showModal, setShowModal] = useState(false);
-  const [newExpense, setNewExpense] = useState(emptyExpense);
-  // null means the form is adding a new entry rather than changing an existing one.
-  const [editingId, setEditingId] = useState<number | null>(null);
-  const [saveError, setSaveError] = useState('');
+  const { month, setMonth } = useMonth();
+  const [view, setView] = useState<View>('month');
+  const [editing, setEditing] = useState<Editing>(null);
 
-  useEffect(() => {
-    getExpense().then(data => setExpenses(data));
-  }, []);
+  const { data, error, reload } = useLoad(async () => {
+    const [plan, bills, history] = await Promise.all([getExpenses(), getBills(month), getHistory(month, 6)]);
+    return { plan, bills, history };
+  }, [month]);
 
-  const refresh = async () => setExpenses(await getExpense());
+  if (!data) return <ErrorText>{error}</ErrorText>;
 
-  const openAddForm = () => {
-    setEditingId(null);
-    setNewExpense(emptyExpense());
-    setSaveError('');
-    setShowModal(true);
+  // Follow a one-time expense to its own month, so it doesn't seem to disappear after saving.
+  const afterSaved = async (date?: string) => {
+    if (date && monthOf(date) !== month) setMonth(monthOf(date));
+    else await reload();
   };
-
-  const openEditForm = (expense: ExpenseType) => {
-    setEditingId(expense.id);
-    setNewExpense({
-      description: expense.description ?? '',
-      amount: expense.amount,
-      frequency: expense.frequency,
-      categoryId: expense.categoryId,
-      date: expense.date ?? '',
-      trend: expense.trend ?? '0%',
-    });
-    setSaveError('');
-    setShowModal(true);
-  };
-
-  const handleSubmit = async () => {
-    setSaveError('');
-    try {
-      if (editingId === null) {
-        await createExpense(newExpense);
-      } else {
-        await updateExpense(editingId, newExpense);
-      }
-      await refresh();
-      setShowModal(false);
-    } catch (err) {
-      // Leave the form open so nothing typed is lost.
-      setSaveError(err instanceof Error ? err.message : 'Could not save.');
-    }
-  };
-
-  const handleDelete = async (id: number) => {
-    await deleteExpense(id);
-    await refresh();
-  };
-
-  const categoryConfig: Record<string, { icon: any; color: string }> = {
-    MortgageRent:    { icon: Home,          color: 'from-cyan-500 to-cyan-600' },
-    Groceries:       { icon: ShoppingCart,  color: 'from-purple-500 to-purple-600' },
-    Transportation:  { icon: Car,           color: 'from-amber-500 to-amber-600' },
-    Electricity:     { icon: Zap,           color: 'from-emerald-500 to-emerald-600' },
-    Entertainment:   { icon: Coffee,        color: 'from-rose-500 to-rose-600' },
-    Other:           { icon: MoreHorizontal,color: 'from-gray-500 to-gray-600' },
-  };
-
-  const totalMonthlyExpenses = sumMonthly(expenses);
-
-  const expenseCategories = expenses.map(expense => {
-    const categoryName = String(expense.categoryId);
-    const config = categoryConfig[categoryName] ?? {
-      icon: MoreHorizontal,
-      color: 'from-gray-500 to-gray-600',
-    };
-    const monthlyAmount = toMonthly(expense);
-    const percentage = totalMonthlyExpenses > 0
-        ? parseFloat(((monthlyAmount / totalMonthlyExpenses) * 100).toFixed(1))
-        : 0;
-    return {
-      expense,
-      name: expense.description || `Expense #${expense.id}`,
-      amount: expense.amount,
-      monthlyAmount,
-      percentage,
-      icon: config.icon,
-      color: config.color,
-      trend: expense.trend ?? '0%',
-    };
-  });
-
-  const recentExpenses = [...expenses]
-      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
-      .slice(0, 6);
-
-  const largestCategory = expenseCategories.length > 0
-      ? expenseCategories.reduce((max, cat) => cat.monthlyAmount > max.monthlyAmount ? cat : max)
-      : null;
-
-  const monthlyExpenses: { month: string; housing: number; food: number; transport: number }[] = [];
 
   return (
-      <div className="space-y-6">
-        {/* Page Header */}
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="text-3xl font-bold text-gray-800 mb-2">Expenses</h2>
-            <p className="text-gray-600">Monitor and manage your spending</p>
-          </div>
-          <Button
-              onClick={openAddForm}
-              className="bg-gradient-to-r from-rose-500 to-rose-600 hover:from-rose-600 hover:to-rose-700 text-white shadow-lg">
-            <Plus className="w-4 h-4 mr-2"/>
-            Add Expense
-          </Button>
-        </div>
+    <div className="space-y-6">
+      <PageHeader title="Expenses"
+        subtitle={view === 'month' ? `What you planned and what you really spent in ${monthName(month)}` : 'The regular bills that fill in every new month'}>
+        <ViewSwitch view={view} onChange={setView} />
+        <Button size="lg" className="font-semibold" onClick={() => setEditing({ kind: 'new' })}><Plus /> Expense</Button>
+      </PageHeader>
+      <ErrorText>{error}</ErrorText>
 
-        {/* Summary Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <Card className="p-6 bg-gradient-to-br from-rose-500 to-rose-600 text-white border-none shadow-xl">
-            <div className="flex items-start justify-between mb-4">
-              <div className="w-12 h-12 bg-white/20 rounded-xl flex items-center justify-center backdrop-blur-sm">
-                <TrendingDown className="w-6 h-6"/>
-              </div>
-            </div>
-            <div className="space-y-1">
-              <p className="text-rose-100 text-sm font-medium">Total Monthly Expenses</p>
-              <p className="text-3xl font-bold">{formatMoney(totalMonthlyExpenses)}</p>
-            </div>
-          </Card>
+      {view === 'month'
+        ? <ThisMonth month={month} bills={data.bills} history={data.history} onChange={reload}
+            onEdit={(bill) => setEditing({ kind: 'one-time', bill })} />
+        : <Plan plan={data.plan} onChange={reload} onEdit={(expense) => setEditing({ kind: 'plan', expense })} />}
 
-          <Card className="p-6 bg-gradient-to-br from-amber-500 to-amber-600 text-white border-none shadow-xl">
-            <div className="flex items-start justify-between mb-4">
-              <div className="w-12 h-12 bg-white/20 rounded-xl flex items-center justify-center backdrop-blur-sm">
-                <Home className="w-6 h-6"/>
-              </div>
-            </div>
-            <div className="space-y-1">
-              <p className="text-amber-100 text-sm font-medium">Largest Category</p>
-              <p className="text-3xl font-bold">{largestCategory ? largestCategory.name : 'N/A'}</p>
-            </div>
-          </Card>
+      {editing && <ExpenseForm editing={editing} month={month} onSaved={afterSaved} onClose={() => setEditing(null)} />}
+    </div>
+  );
+}
 
-          <Card className="p-6 bg-gradient-to-br from-purple-500 to-purple-600 text-white border-none shadow-xl">
-            <div className="flex items-start justify-between mb-4">
-              <div className="w-12 h-12 bg-white/20 rounded-xl flex items-center justify-center backdrop-blur-sm">
-                <TrendingDown className="w-6 h-6"/>
-              </div>
-            </div>
-            <div className="space-y-1">
-              <p className="text-purple-100 text-sm font-medium">Total Transactions</p>
-              <p className="text-3xl font-bold">{expenses.length}</p>
-            </div>
-          </Card>
-        </div>
+function ThisMonth({ month, bills, history, onEdit, onChange }: {
+  month: string; bills: Bill[]; history: MonthHistory[]; onEdit: (bill: Bill) => void; onChange: () => Promise<void>;
+}) {
+  const recurring = bills.filter((bill) => !bill.isOneTime);
+  const oneTime = bills.filter((bill) => bill.isOneTime);
+  const sum = (list: Bill[], amount: (bill: Bill) => number) => list.reduce((total, bill) => total + amount(bill), 0);
 
-        {/* Expense Trend Chart */}
-        <Card className="p-6 bg-white/80 backdrop-blur-lg border-white/20 shadow-xl">
-          <div className="mb-6">
-            <h3 className="text-xl font-bold text-gray-800 mb-1">Expense Trends</h3>
-            <p className="text-sm text-gray-600">Monthly spending by category</p>
-          </div>
-          <ResponsiveContainer width="100%" height={350}>
-            <AreaChart data={monthlyExpenses}>
-              <defs>
-                <linearGradient id="housing" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#06b6d4" stopOpacity={0.8}/>
-                  <stop offset="95%" stopColor="#06b6d4" stopOpacity={0.1}/>
-                </linearGradient>
-                <linearGradient id="food" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#8b5cf6" stopOpacity={0.8}/>
-                  <stop offset="95%" stopColor="#8b5cf6" stopOpacity={0.1}/>
-                </linearGradient>
-                <linearGradient id="transport" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#f59e0b" stopOpacity={0.8}/>
-                  <stop offset="95%" stopColor="#f59e0b" stopOpacity={0.1}/>
-                </linearGradient>
-              </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb"/>
-              <XAxis dataKey="month" stroke="#6b7280"/>
-              <YAxis stroke="#6b7280"/>
-              <Tooltip contentStyle={{
-                backgroundColor: 'rgba(255, 255, 255, 0.95)',
-                border: 'none',
-                borderRadius: '12px',
-                boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)',
-              }}/>
-              <Area type="monotone" dataKey="housing" stackId="1" stroke="#06b6d4" fill="url(#housing)" name="Housing"/>
-              <Area type="monotone" dataKey="food" stackId="1" stroke="#8b5cf6" fill="url(#food)" name="Food"/>
-              <Area type="monotone" dataKey="transport" stackId="1" stroke="#f59e0b" fill="url(#transport)" name="Transport"/>
-            </AreaChart>
-          </ResponsiveContainer>
-        </Card>
+  const spent = sum(bills, (bill) => bill.actual ?? 0);
+  const planned = sum(recurring, (bill) => bill.planned);
+  const unpaid = bills.filter((bill) => bill.stillToPay > 0);
 
-        {/* Expense Categories */}
-        <Card className="p-6 bg-white/80 backdrop-blur-lg border-white/20 shadow-xl">
-          <div className="mb-6">
-            <h3 className="text-xl font-bold text-gray-800 mb-1">Expense Categories</h3>
-            <p className="text-sm text-gray-600">Breakdown by spending category</p>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {expenseCategories.map(category => {
-              const Icon = category.icon;
-              return (
-                  <div key={category.expense.id} className={`p-6 bg-gradient-to-br ${category.color} text-white rounded-2xl shadow-lg hover:shadow-xl transition-shadow`}>
-                    <div className="flex items-start justify-between mb-4">
-                      <div className="w-10 h-10 bg-white/20 rounded-lg flex items-center justify-center backdrop-blur-sm">
-                        <Icon className="w-5 h-5"/>
-                      </div>
-                      <div className="flex items-center space-x-2">
-                        <span className="text-xs bg-white/20 px-2 py-1 rounded-lg backdrop-blur-sm">
-                          {category.trend}
-                        </span>
-                        <EntryActions
-                            name={category.name}
-                            onEdit={() => openEditForm(category.expense)}
-                            onDelete={() => handleDelete(category.expense.id)}
-                            onColor
-                        />
-                      </div>
-                    </div>
-                    <h4 className="font-bold text-lg mb-2">{category.name}</h4>
-                    <p className="text-3xl font-bold mb-1">{formatMoney(category.amount)}</p>
-                    <p className="text-sm opacity-90">
-                      {category.expense.frequency}
-                      {category.expense.frequency !== 'Monthly' && ` • ${formatMoney(category.monthlyAmount)} a month`}
-                    </p>
-                    <div className="w-full bg-white/20 rounded-full h-2 mt-3 backdrop-blur-sm">
-                      <div className="bg-white h-2 rounded-full transition-all" style={{width: `${category.percentage}%`}}></div>
-                    </div>
-                    <p className="text-sm mt-2 opacity-90">{category.percentage}% of total</p>
-                  </div>
-              );
-            })}
-          </div>
-        </Card>
+  const groups = totalsByGroup(history[history.length - 1].expensesByCategory);
+  const groupItems = EXPENSE_GROUPS.filter((group) => groups[group.name] > 0)
+    .map((group) => ({ name: group.name, color: group.color, amount: groups[group.name] }));
 
-        {/* Recent Expenses */}
-        <Card className="p-6 bg-white/80 backdrop-blur-lg border-white/20 shadow-xl">
-          <div className="mb-6">
-            <h3 className="text-xl font-bold text-gray-800 mb-1">Recent Expenses</h3>
-            <p className="text-sm text-gray-600">Latest transactions</p>
-          </div>
-          <div className="space-y-4">
-            {recentExpenses.map((expense, index) => (
-                <div key={index} className="flex items-center justify-between p-4 bg-white/50 rounded-xl hover:bg-white/70 transition-colors">
-                  <div className="flex items-center space-x-4">
-                    <div className="w-12 h-12 bg-gradient-to-br from-rose-400 to-rose-500 rounded-xl flex items-center justify-center">
-                      <TrendingDown className="w-6 h-6 text-white"/>
-                    </div>
-                    <div>
-                      <p className="font-semibold text-gray-800">{expense.description}</p>
-                      <p className="text-sm text-gray-500">
-                        {expense.categoryId} • {new Date(expense.date).toLocaleDateString()}
-                      </p>
-                    </div>
-                  </div>
-                  <div>
-                    <p className="text-lg font-bold text-rose-600">-{formatMoney(expense.amount)}</p>
-                  </div>
-                </div>
-            ))}
-          </div>
-        </Card>
+  const chartData = fromFirstUsedMonth(history, (m) => m.expenses > 0).map((m) => {
+    const totals = totalsByGroup(m.expensesByCategory);
+    return { month: m.month, ...Object.fromEntries(EXPENSE_GROUPS.map((group) => [group.name, totals[group.name] ?? 0])) };
+  });
 
-        {/* Add Expense Modal */}
-        {showModal && (
-            <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-              <div className="bg-white rounded-2xl shadow-2xl p-8 w-full max-w-md mx-4">
-                <h3 className="text-2xl font-bold text-gray-800 mb-6">{editingId === null ? 'Add' : 'Edit'} Expense</h3>
-                <div className="space-y-4">
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Description</label>
-                    <input
-                        type="text"
-                        placeholder="e.g. Rent Payment"
-                        className="w-full border border-gray-300 rounded-xl px-4 py-2 focus:outline-none focus:ring-2 focus:ring-rose-400"
-                        value={newExpense.description}
-                        onChange={e => setNewExpense({...newExpense, description: e.target.value})}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Amount</label>
-                    <input
-                        type="number"
-                        className="w-full border border-gray-300 rounded-xl px-4 py-2 focus:outline-none focus:ring-2 focus:ring-rose-400"
-                        value={newExpense.amount}
-                        onChange={e => setNewExpense({...newExpense, amount: parseFloat(e.target.value)})}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Frequency</label>
-                    <select
-                        className="w-full border border-gray-300 rounded-xl px-4 py-2 focus:outline-none focus:ring-2 focus:ring-rose-400"
-                        value={newExpense.frequency}
-                        onChange={e => setNewExpense({...newExpense, frequency: e.target.value})}
-                    >
-                      <option>Weekly</option>
-                      <option>BiWeekly</option>
-                      <option>Monthly</option>
-                      <option>Yearly</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Category</label>
-                    <select
-                        className="w-full border border-gray-300 rounded-xl px-4 py-2 focus:outline-none focus:ring-2 focus:ring-rose-400"
-                        value={newExpense.categoryId}
-                        onChange={e => setNewExpense({...newExpense, categoryId: parseInt(e.target.value)})}
-                    >
-                      <option value={4}>Electricity</option>
-                      <option value={5}>Water</option>
-                      <option value={6}>Groceries</option>
-                      <option value={7}>Transportation</option>
-                      <option value={8}>Entertainment</option>
-                      <option value={9}>Mortgage/Rent</option>
-                      <option value={10}>Car Insurance</option>
-                      <option value={11}>Home Insurance</option>
-                      <option value={12}>Credit Card</option>
-                      <option value={13}>Solid Waste</option>
-                      <option value={14}>Home Association</option>
-                      <option value={15}>Property Tax</option>
-                      <option value={16}>Internet</option>
-                      <option value={17}>Phone</option>
-                      <option value={18}>Education</option>
-                      <option value={19}>Other Expense</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Date</label>
-                    <input
-                        type="date"
-                        className="w-full border border-gray-300 rounded-xl px-4 py-2 focus:outline-none focus:ring-2 focus:ring-rose-400"
-                        value={newExpense.date}
-                        onChange={e => setNewExpense({...newExpense, date: e.target.value})}
-                    />
-                  </div>
-                </div>
-                {saveError && <p role="alert" className="mt-4 text-sm text-red-600">{saveError}</p>}
-                <div className="flex space-x-3 mt-6">
-                  <button
-                      onClick={() => setShowModal(false)}
-                      className="flex-1 border border-gray-300 text-gray-700 rounded-xl py-2 hover:bg-gray-50 transition-colors"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                      onClick={handleSubmit}
-                      className="flex-1 bg-gradient-to-r from-rose-500 to-rose-600 text-white rounded-xl py-2 hover:from-rose-600 hover:to-rose-700 transition-colors"
-                  >
-                    {editingId === null ? 'Save Expense' : 'Save Changes'}
-                  </button>
-                </div>
-              </div>
-            </div>
+  return (
+    <>
+      <StatCards>
+        <StatCard main label="Spent so far" value={formatMoney(spent)} note={`of ${formatMoney(planned)} planned`} />
+        <StatCard label="Still to pay" value={formatMoney(sum(unpaid, (bill) => bill.stillToPay))}
+          note={unpaid.length === 1 ? '1 bill left this month' : `${unpaid.length} bills left this month`} />
+        <StatCard label="One-time expenses" value={formatMoney(sum(oneTime, (bill) => bill.actual ?? 0))} note="Not part of your plan" />
+      </StatCards>
+
+      <Panel title="Recurring bills" subtitle="Filled in from your Monthly Plan. Change the actual amount if a bill came in different.">
+        {recurring.length === 0 ? <Empty>No recurring bills this month. Use + Expense to add one.</Empty> : (
+          <BillTable bills={recurring} month={month} onChange={onChange}
+            footer={
+              <tr>
+                <th scope="row">Total</th><td />
+                <td>{formatMoney(planned)}</td>
+                <td className="pl-6!">{formatMoney(sum(recurring, (bill) => bill.actual ?? 0))}</td>
+                <td><Difference value={sum(recurring, differenceOf)} /></td><td /><td />
+              </tr>
+            } />
         )}
-      </div>
+      </Panel>
+
+      <Panel title="One-time expenses" subtitle={`Only count in ${monthName(month)} and never carry over to the next month.`}>
+        {oneTime.length === 0 ? <Empty>No one-time expenses this month.</Empty>
+          : <BillTable bills={oneTime} month={month} onEdit={onEdit} onChange={onChange} />}
+      </Panel>
+
+      {spent > 0 && (
+        <div className="grid gap-6 lg:grid-cols-2">
+          <Panel title={`${monthName(month)} by category`} subtitle={`Where the ${formatMoney(spent)} went.`}>
+            <CategoryBars items={groupItems} />
+          </Panel>
+          <Panel title="Spending by month" subtitle="Up to the last six months, by category.">
+            <MonthChart data={chartData} series={chartSeries} stacked height={240} />
+          </Panel>
+        </div>
+      )}
+    </>
+  );
+}
+
+// Compares only once a bill is paid, or already over. Halfway through the month, "under" doesn't mean anything yet.
+function differenceOf(bill: Bill): number {
+  if (bill.actual === null) return 0;
+  if (bill.isOneTime) return -bill.actual;
+  const difference = bill.planned - bill.actual;
+  return bill.paid || difference < 0 ? difference : 0;
+}
+
+function BillTable({ bills, month, footer, onEdit, onChange }: {
+  bills: Bill[]; month: string; footer?: React.ReactNode; onEdit?: (bill: Bill) => void; onChange: () => Promise<void>;
+}) {
+  const [error, setError] = useState('');
+
+  const run = async (action: () => Promise<unknown>) => {
+    setError('');
+    try {
+      await action();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save.');
+    }
+    await onChange();
+  };
+
+  return (
+    <>
+      <ErrorText>{error}</ErrorText>
+      <Table minWidth="min-w-[820px]" footer={footer}
+        columns={[
+          { label: 'Expense', width: 'w-[25%]' }, { label: 'Category', width: 'w-[17%]' }, { label: 'Planned', width: 'w-[12%]' },
+          { label: 'Actual', width: 'w-[15%]' }, { label: 'Difference', width: 'w-[12%]' }, { label: 'Status', width: 'w-[12%]' }, { label: '' },
+        ]}>
+        {bills.map((bill) => (
+          <tr key={bill.id}>
+            <th scope="row">
+              {bill.name}
+              {bill.dueDate && (
+                <span className="block text-sm font-normal text-muted-foreground">
+                  {bill.isOneTime ? '' : 'Due '}{formatDate(bill.dueDate)}
+                </span>
+              )}
+            </th>
+            <td>{categoryName(bill.categoryId)}</td>
+            {/* An unpaid one-time expense shows its amount here, so it isn't just a row of dashes. */}
+            <td>{bill.isOneTime && bill.paid ? '-' : formatMoney(bill.planned)}</td>
+            <td>
+              {bill.isOneTime
+                ? <span className="font-bold">{bill.actual === null ? '-' : formatMoney(bill.actual)}</span>
+                : <ActualInput bill={bill} onSave={(actual) => run(() => setBillActual(bill.id, actual))} />}
+            </td>
+            <td><Difference value={differenceOf(bill)} /></td>
+            <td><PaidButton bill={bill} onChange={(paid) => run(() => setBillPaid(bill.id, paid))} /></td>
+            <td>
+              <EntryActions name={bill.name} onEdit={onEdit && (() => onEdit(bill))}
+                deleteMessage={bill.isOneTime ? undefined
+                  : `It will only be removed from ${monthName(month)}. To stop it for good, remove it from your Monthly Plan.`}
+                onDelete={async () => { await removeBill(bill.id); await onChange(); }} />
+            </td>
+          </tr>
+        ))}
+      </Table>
+    </>
+  );
+}
+
+function PaidButton({ bill, onChange }: { bill: Bill; onChange: (paid: boolean) => void }) {
+  if (!bill.paid) {
+    return <Button className="font-semibold" aria-label={`Mark ${bill.name} paid`} onClick={() => onChange(true)}>Mark paid</Button>;
+  }
+  return (
+    <button type="button" title="Click to undo" aria-label={`${bill.name} is paid. Click to undo.`} onClick={() => onChange(false)}
+      className="flex items-center gap-1.5 rounded-lg py-1 font-semibold text-good hover:underline">
+      <Check className="h-4 w-4" strokeWidth={3} /> Paid
+    </button>
+  );
+}
+
+// An amount you can type right in the table. Saves when you press Enter or click away.
+function ActualInput({ bill, onSave }: { bill: Bill; onSave: (actual: number | null) => void }) {
+  const saved = bill.actual === null ? '' : String(bill.actual);
+  const [text, setText] = useState(saved);
+
+  // Show the new amount when it changes elsewhere, like after Mark paid.
+  useEffect(() => setText(saved), [saved]);
+
+  const save = () => {
+    const amount = parseAmount(text);
+    if (amount !== null && amount < 0) setText(saved);
+    else if (amount !== bill.actual) onSave(amount);
+  };
+
+  const handleKey = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Enter') event.currentTarget.blur();
+    if (event.key === 'Escape') setText(saved);
+  };
+
+  return (
+    <div className="relative w-28">
+      <span aria-hidden className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground">$</span>
+      <input type="number" inputMode="decimal" min="0" step="0.01" aria-label={`Actual amount for ${bill.name}`}
+        value={text} placeholder="-" onChange={(event) => setText(event.target.value)} onBlur={save} onKeyDown={handleKey}
+        className="w-full rounded-lg border border-border bg-transparent py-1.5 pl-6 pr-2 font-bold [appearance:textfield]
+          hover:border-input focus:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-inner-spin-button]:appearance-none" />
+    </div>
+  );
+}
+
+function Plan({ plan, onEdit, onChange }: { plan: Expense[]; onEdit: (expense: Expense) => void; onChange: () => Promise<void> }) {
+  const [error, setError] = useState('');
+  const timesPerYear: Record<string, number> = { Weekly: 52, BiWeekly: 26, Yearly: 1 };
+  const yearly = plan.filter((expense) => expense.frequency === 'Yearly');
+  const perMonth = (list: Expense[]) =>
+    list.reduce((total, expense) => total + (expense.amount * (timesPerYear[expense.frequency] ?? 12)) / 12, 0);
+
+  const saveDueDay = async (expense: Expense, dueDay: string) => {
+    setError('');
+    try {
+      await updateExpense(expense.id, { ...expense, dueDay: dueDay ? Number(dueDay) : null });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save the due date.');
+    }
+    await onChange();
+  };
+
+  return (
+    <>
+      <StatCards>
+        <StatCard main label="Planned each month" value={formatMoney(perMonth(plan.filter((e) => e.frequency !== 'Yearly')))}
+          note="Weekly bills are averaged" />
+        <StatCard label="Bills in your plan" value={String(plan.length)}
+          note={`${plan.filter((e) => !e.dueDay && !isWeekly(e.frequency)).length} without a due date`} />
+        <StatCard label="Set aside for yearly bills" value={formatMoney(perMonth(yearly))} note="a month, on top of your monthly bills" />
+      </StatCards>
+
+      <Panel title="Recurring bills" subtitle="Changes apply to this month and later. Past months and bills already paid stay the same.">
+        <ErrorText>{error}</ErrorText>
+        {plan.length === 0 ? <Empty>No bills yet. Use + Expense to add your first one.</Empty> : (
+          <Table minWidth="min-w-[760px]" columns={[
+            { label: 'Bill', width: 'w-[26%]' }, { label: 'Category', width: 'w-[20%]' }, { label: 'Amount', width: 'w-[13%]' },
+            { label: 'Repeats', width: 'w-[14%]' }, { label: 'Due' }, { label: '' },
+          ]}>
+            {plan.map((expense) => (
+              <tr key={expense.id}>
+                <th scope="row">{expense.description || `Expense #${expense.id}`}</th>
+                <td>{categoryName(expense.categoryId)}</td>
+                <td className="font-bold">{formatMoney(expense.amount)}</td>
+                <td>{frequencyLabel(expense.frequency)}</td>
+                <td>
+                  {expense.frequency === 'Monthly' ? (
+                    <select aria-label={`Due date for ${expense.description}`} value={expense.dueDay ?? ''}
+                      onChange={(event) => saveDueDay(expense, event.target.value)}
+                      className={`rounded-lg border border-input bg-input-background px-2 py-1.5 focus:outline-none
+                        focus-visible:ring-2 focus-visible:ring-ring ${expense.dueDay ? '' : 'text-muted-foreground'}`}>
+                      {dayOptions.map((option) => (
+                        <option key={option.value} value={option.value}>{option.value ? option.label : 'Add due date'}</option>
+                      ))}
+                    </select>
+                  ) : describeDue(expense)}
+                </td>
+                <td>
+                  <EntryActions name={expense.description} onEdit={() => onEdit(expense)}
+                    deleteMessage="It comes out of your plan from this month on. Past months and payments you already made stay."
+                    onDelete={async () => { await deleteExpense(expense.id); await onChange(); }} />
+                </td>
+              </tr>
+            ))}
+          </Table>
+        )}
+      </Panel>
+    </>
+  );
+}
+
+function describeDue(expense: Expense): string {
+  if (isWeekly(expense.frequency)) return expense.date ? `From ${formatFullDate(expense.date)}` : '-';
+  if (!expense.dueMonth) return expense.date ? formatDate(expense.date) : '-';
+  const name = monthOptions[expense.dueMonth - 1].label;
+  return expense.dueDay ? `${name} ${expense.dueDay}` : name;
+}
+
+function ExpenseForm({ editing, month, onSaved, onClose }: {
+  editing: NonNullable<Editing>; month: string; onSaved: (date?: string) => Promise<void>; onClose: () => void;
+}) {
+  const expense = editing.kind === 'plan' ? editing.expense : null;
+  const bill = editing.kind === 'one-time' ? editing.bill : null;
+
+  const [type, setType] = useState(bill ? 'one-time' : 'recurring');
+  const [name, setName] = useState(expense?.description ?? bill?.name ?? '');
+  const [categoryId, setCategoryId] = useState(String(expense?.categoryId ?? bill?.categoryId ?? OTHER));
+  const [amount, setAmount] = useState(String(expense?.amount ?? bill?.planned ?? ''));
+  const [frequency, setFrequency] = useState(expense?.frequency ?? 'Monthly');
+  const [dueDay, setDueDay] = useState(String(expense?.dueDay ?? ''));
+  const [dueMonth, setDueMonth] = useState(String(expense?.dueMonth ?? Number(month.slice(5))));
+  const [date, setDate] = useState(expense?.date ?? bill?.dueDate ?? defaultDate(month));
+
+  const handleSubmit = async () => {
+    const value = parseAmount(amount);
+    if (value === null || value < 0) throw new Error('Enter an amount.');
+
+    const shared = { categoryId: Number(categoryId), amount: value };
+    if (type === 'one-time') {
+      const entry = { ...shared, name: name.trim(), date };
+      await (bill ? updateOneTimeExpense(bill.id, entry) : createOneTimeExpense(entry));
+      await onSaved(date);
+      return;
+    }
+
+    const entry = {
+      ...shared,
+      description: name.trim(),
+      frequency,
+      date: isWeekly(frequency) ? date : null,
+      dueDay: isWeekly(frequency) || !dueDay ? null : Number(dueDay),
+      dueMonth: frequency === 'Yearly' ? Number(dueMonth) : null,
+    };
+    await (expense ? updateExpense(expense.id, entry) : createExpense(entry));
+    await onSaved();
+  };
+
+  return (
+    <FormModal title={editing.kind === 'new' ? 'Add Expense' : 'Edit Expense'} onSubmit={handleSubmit} onClose={onClose}>
+      <TextField label="Name" value={name} onChange={setName} placeholder="e.g. Music streaming" required />
+      <SelectField label="Category" value={categoryId} onChange={setCategoryId} options={categoryOptions} />
+      <MoneyField label="Amount" value={amount} onChange={setAmount} />
+      {editing.kind === 'new' && (
+        <SelectField label="Recurring or one time?" value={type} onChange={setType}
+          options={[{ value: 'recurring', label: 'Recurring' }, { value: 'one-time', label: 'One time' }]} />
+      )}
+
+      {type === 'one-time' ? (
+        <>
+          <DateField label="Date" value={date} onChange={setDate} />
+          {!bill && <FormNote>Goes under One-time expenses and only counts in {monthName(date || month)}.</FormNote>}
+        </>
+      ) : (
+        <>
+          <SelectField label="Repeats" value={frequency} onChange={setFrequency} options={FREQUENCIES} />
+          {isWeekly(frequency) && <DateField label="First due date" value={date} onChange={setDate} />}
+          {frequency === 'Yearly' && <SelectField label="Month due" value={dueMonth} onChange={setDueMonth} options={monthOptions} />}
+          {!isWeekly(frequency) && <SelectField label="Day due" value={dueDay} onChange={setDueDay} options={dayOptions} />}
+          {!expense && <FormNote>Goes in your Monthly Plan and fills in each time it is due.</FormNote>}
+        </>
+      )}
+    </FormModal>
   );
 }

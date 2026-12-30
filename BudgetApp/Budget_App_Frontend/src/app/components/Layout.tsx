@@ -1,12 +1,23 @@
-import { Outlet, NavLink, useNavigate } from 'react-router';
-import { Home, TrendingUp, TrendingDown, PiggyBank, LogOut, Menu } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
+import { Home, LogOut, Menu, PiggyBank, Settings, TrendingDown, TrendingUp } from 'lucide-react';
+import { MonthProvider } from '../../hooks/useMonth';
 import { getCurrentUser, logout } from '../../services/loginService';
+import { MonthPicker } from './MonthPicker';
+
+const navItems = [
+  { path: '/', label: 'Overview', icon: Home },
+  { path: '/income', label: 'Income', icon: TrendingUp },
+  { path: '/expenses', label: 'Expenses', icon: TrendingDown },
+  { path: '/savings', label: 'Savings', icon: PiggyBank },
+  { path: '/settings', label: 'Settings', icon: Settings },
+];
 
 export function Layout() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isCheckingLogin, setIsCheckingLogin] = useState(true);
   const navigate = useNavigate();
+  const { pathname } = useLocation();
 
   // Every page lives inside Layout, so checking here protects them all.
   // When the app opens nobody is logged in yet, so this sends them to the login screen.
@@ -30,120 +41,67 @@ export function Layout() {
     return null;
   }
 
-  const navItems = [
-    { path: '/', label: 'Overview', icon: Home },
-    { path: '/income', label: 'Income', icon: TrendingUp },
-    { path: '/expenses', label: 'Expenses', icon: TrendingDown },
-    { path: '/savings', label: 'Savings', icon: PiggyBank },
-  ];
+  const links = navItems.map(({ path, label, icon: Icon }) => (
+    <NavLink
+      key={path}
+      to={path}
+      end={path === '/'}
+      onClick={() => setIsMobileMenuOpen(false)}
+      className={({ isActive }) =>
+        `flex items-center gap-2 rounded-lg px-3 py-2.5 font-medium transition-colors ${
+          isActive ? 'bg-primary/15 text-primary' : 'text-muted-foreground hover:text-foreground'
+        }`
+      }
+    >
+      <Icon className="h-4 w-4" />
+      {label}
+    </NavLink>
+  ));
+
+  const logoutButton = (
+    <button type="button" onClick={handleLogout}
+      className="flex items-center gap-2 rounded-lg px-3 py-2.5 font-medium text-muted-foreground hover:text-foreground">
+      <LogOut className="h-4 w-4" />
+      Logout
+    </button>
+  );
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-purple-50 to-cyan-50">
-      {/* Decorative background elements */}
-      <div className="fixed inset-0 overflow-hidden pointer-events-none opacity-40">
-        <div className="absolute -top-40 -right-40 w-80 h-80 bg-gradient-to-br from-cyan-400 to-blue-500 rounded-full blur-3xl"></div>
-        <div className="absolute top-1/3 -left-40 w-96 h-96 bg-gradient-to-br from-purple-400 to-pink-500 rounded-full blur-3xl"></div>
-        <div className="absolute bottom-20 right-1/4 w-72 h-72 bg-gradient-to-br from-amber-400 to-orange-500 rounded-full blur-3xl"></div>
-      </div>
-
-      {/* Header */}
-      <header className="relative z-10 bg-white/80 backdrop-blur-lg border-b border-white/20 shadow-sm">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-16">
-            <div className="flex items-center space-x-3">
-              <div className="w-10 h-10 bg-gradient-to-br from-cyan-500 to-purple-600 rounded-xl flex items-center justify-center">
-                <span className="text-white text-xl font-bold">₿</span>
-              </div>
-              <h1 className="text-xl font-bold bg-gradient-to-r from-cyan-600 to-purple-600 bg-clip-text text-transparent">
-                Budget Tracker
-              </h1>
+    <MonthProvider>
+      <div className="min-h-screen bg-background">
+        <header className="border-b bg-card">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
+            <div className="flex items-center gap-3">
+              <div aria-hidden className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary text-xl font-bold text-primary-foreground">$</div>
+              <p className="text-xl font-bold">Budget Tracker</p>
             </div>
 
-            {/* Desktop Navigation */}
-            <nav className="hidden md:flex items-center space-x-1">
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <NavLink
-                    key={item.path}
-                    to={item.path}
-                    end={item.path === '/'}
-                    className={({ isActive }) =>
-                      `flex items-center space-x-2 px-4 py-2 rounded-lg transition-all ${
-                        isActive
-                          ? 'bg-gradient-to-r from-cyan-500 to-purple-600 text-white shadow-md'
-                          : 'text-gray-600 hover:bg-white/50'
-                      }`
-                    }
-                  >
-                    <Icon className="w-4 h-4" />
-                    <span className="font-medium">{item.label}</span>
-                  </NavLink>
-                );
-              })}
-            </nav>
+            <nav className="hidden items-center gap-1 lg:flex">{links}</nav>
 
-            <div className="hidden md:block">
-              <button
-                onClick={handleLogout}
-                className="flex items-center space-x-2 px-4 py-2 text-gray-600 hover:bg-red-50 hover:text-red-600 rounded-lg transition-all"
-              >
-                <LogOut className="w-4 h-4" />
-                <span className="font-medium">Logout</span>
-              </button>
-            </div>
+            {/* Settings aren't about a month, so the picker would only confuse there. */}
+            {pathname !== '/settings' && <MonthPicker />}
 
-            {/* Mobile menu button */}
-            <button
+            <div className="hidden lg:block">{logoutButton}</div>
+
+            <button type="button" aria-label="Menu" aria-expanded={isMobileMenuOpen}
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-              className="md:hidden p-2 rounded-lg text-gray-600 hover:bg-white/50"
-            >
-              <Menu className="w-6 h-6" />
+              className="rounded-lg p-2 text-muted-foreground hover:text-foreground lg:hidden">
+              <Menu className="h-6 w-6" />
             </button>
           </div>
-        </div>
 
-        {/* Mobile Navigation */}
-        {isMobileMenuOpen && (
-          <div className="md:hidden border-t border-gray-200 bg-white/80 backdrop-blur-lg">
-            <nav className="px-4 py-4 space-y-2">
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <NavLink
-                    key={item.path}
-                    to={item.path}
-                    end={item.path === '/'}
-                    onClick={() => setIsMobileMenuOpen(false)}
-                    className={({ isActive }) =>
-                      `flex items-center space-x-3 px-4 py-3 rounded-lg transition-all ${
-                        isActive
-                          ? 'bg-gradient-to-r from-cyan-500 to-purple-600 text-white shadow-md'
-                          : 'text-gray-600 hover:bg-white/50'
-                      }`
-                    }
-                  >
-                    <Icon className="w-5 h-5" />
-                    <span className="font-medium">{item.label}</span>
-                  </NavLink>
-                );
-              })}
-              <button
-                onClick={handleLogout}
-                className="w-full flex items-center space-x-3 px-4 py-3 text-gray-600 hover:bg-red-50 hover:text-red-600 rounded-lg transition-all"
-              >
-                <LogOut className="w-5 h-5" />
-                <span className="font-medium">Logout</span>
-              </button>
+          {isMobileMenuOpen && (
+            <nav className="space-y-1 border-t px-4 py-3 lg:hidden">
+              {links}
+              {logoutButton}
             </nav>
-          </div>
-        )}
-      </header>
+          )}
+        </header>
 
-      {/* Main content */}
-      <main className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <Outlet />
-      </main>
-    </div>
+        <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
+          <Outlet />
+        </main>
+      </div>
+    </MonthProvider>
   );
 }
