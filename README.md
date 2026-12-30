@@ -47,11 +47,15 @@ The app runs as a **standalone Windows desktop program**. It packages a **C# ASP
 
 - 🔐 Username login and new-user accounts
 - 👥 Multiple users on one computer, each with private data
-- 📊 Monthly Financial Overview Dashboard
-- 💵 Income Tracking
-- 💳 Expense Tracking
-- 💰 Savings Monitoring
-- 🔄 Add & Remove Recurring Transactions
+- 📅 Month-by-month budget: a plan that fills in each month, and what really happened next to it
+- 📊 Overview with a safe-to-spend amount and charts
+- 💵 Income recorded paycheck by paycheck, plus one-time income
+- 💳 Recurring bills with due dates and mark as paid, plus one-time expenses
+- 💰 Savings goals with deposits and withdrawals
+- 🧾 Bills matched to the paycheck that covers them
+- ➡️ Optional carryover of last month's leftover money
+- 💾 Weekly backups to a folder you choose, with restore
+- 🔑 Password change and one-time recovery codes
 - 🖥️ Runs offline as a native Windows app
 - 🗄️ Local SQLite storage, created automatically on first launch
 
@@ -65,11 +69,13 @@ Because this app holds real financial information, accounts are protected with:
 - **Private data per user**: every database query is filtered by the logged-in user's id
 - **Secure session cookie**: `HttpOnly` and `SameSite=Strict`, and it ends when the app closes
 - **Local-only server**: the built-in API listens on `127.0.0.1`, so other computers cannot connect
+- **One-time recovery codes**: only a hash is stored, and using a code replaces it
 - **Clear login errors**: a wrong username and a wrong password get the same message, so the form doesn't reveal which usernames exist
 
 **Known limitations**
-- There is no password reset (accounts have no email address), so keep your password somewhere safe
-- The SQLite file itself is not encrypted, so anyone with access to your Windows account can open it
+- There is no email reset. A forgotten password can only be replaced with your recovery code, so keep the code somewhere safe
+- The SQLite file and its backups are not encrypted, so anyone who can open those files can read them
+- Backups include every account on the computer, so restoring one rolls all of them back
 
 ---
 
@@ -176,10 +182,21 @@ npm run dev
 
 # 🗄️ Database
 
-No setup is required. On first launch the app creates the SQLite file and its tables (`users`, `incomes`, `expenses`, `savings`).
+No setup is required. On first launch the app creates the SQLite file and its tables.
+
+| Tables | What they hold |
+|---|---|
+| `users` | Accounts |
+| `incomes`, `expenses`, `savings` | The monthly plan |
+| `bills`, `paychecks`, `deposits` | What really happened |
+| `months`, `month_targets` | Which months are filled in, and each month's own copy of the plan |
+| `carryovers` | Leftover money brought into a month |
+
+Past months are filled in once and never change, so editing the plan can't rewrite history. The current and later months follow the plan, except for bills already marked paid.
 
 - **Location:** `%LOCALAPPDATA%\BudgetTracker\budget.db`
-- **Upgrades:** databases from earlier versions are updated automatically on launch
+- **Upgrades:** databases from earlier versions are updated automatically on launch, after a copy is saved as `budget-before-v2.db` in the same folder
+- **Backups:** saved to the folder chosen in Settings, which is remembered in `backup-settings.json`
 - **Existing entries:** the first account created on a computer takes over any entries saved before logins existed
 - **Startup errors:** written to `%LOCALAPPDATA%\BudgetTracker\error.log`
 
@@ -187,13 +204,11 @@ No setup is required. On first launch the app creates the SQLite file and its ta
 
 # 📷 Planned Improvements
 
-- Budget goal tracking
-- Financial charts & analytics
 - Export financial reports
 - Notification system for recurring transactions
-- Dark mode support
 - Optional database encryption
-- Password change and account recovery
+- Debt payoff tracking
+- Import from a bank CSV file
 
 ---
 
@@ -207,16 +222,19 @@ Monthly-Budget-App/
 │   ├── build-app.cmd           # Builds the .exe and shareable zip
 │   │
 │   ├── Budget_App_Backend/
-│   │   ├── Controllers/        # Auth, Income, Expense, Saving, Budget APIs
+│   │   ├── Controllers/        # Plan, monthly, account and backup APIs
 │   │   ├── Data/               # SQLite location and schema
 │   │   ├── Models/
-│   │   └── Repositories/       # Dapper queries, scoped per user
+│   │   ├── Repositories/       # Dapper queries, scoped per user
+│   │   └── Services/           # Month and schedule logic, totals, backups
 │   │
 │   ├── Budget_App_Frontend/
 │   │   └── src/
-│   │       ├── app/pages/      # Login, Overview, Income, Expenses, Savings
+│   │       ├── app/pages/      # Login, Overview, Income, Expenses, Savings, Settings
 │   │       ├── app/components/
+│   │       ├── hooks/          # Selected month, loading data
 │   │       ├── services/       # API calls
+│   │       ├── utils/          # Dates, money, categories
 │   │       └── types/
 │   │
 │   └── wwwroot/                # Built React files served by the app
