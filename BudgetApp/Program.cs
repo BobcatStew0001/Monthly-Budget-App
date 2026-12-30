@@ -56,8 +56,11 @@ public static class Program
         PhotinoWindow window = new PhotinoWindow()
             .SetTitle("Budget Tracker")
             .SetUseOsDefaultSize(false)
+            // SetSize counts real pixels, so on a high-resolution screen the window would open tiny.
+            // Opening maximized fits every screen. The size is what you get after un-maximizing.
             .SetSize(1320, 900)
             .Center()
+            .SetMaximized(true)
             .Load(new Uri(app.Urls.First()));
 
         app.Services.GetRequiredService<FolderPicker>().Window = window;
