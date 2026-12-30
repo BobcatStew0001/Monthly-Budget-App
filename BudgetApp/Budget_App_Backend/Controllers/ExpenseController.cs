@@ -1,61 +1,69 @@
-﻿using BudgetApp.Budget_App_Backend.Models;
+using BudgetApp.Budget_App_Backend.Models;
 using BudgetApp.Repositories;
+using BudgetApp.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
-
 namespace BudgetApp.Controllers;
+
+// The monthly plan for recurring bills. Every change also updates the current and later months.
 [ApiController]
 [Authorize]
 [Route("api/[controller]")]
-
-public class ExpenseController:ControllerBase
+public class ExpenseController : ControllerBase
 {
     private readonly IExpenseRepository _expenseRepository;
-    
-    public ExpenseController(IExpenseRepository expenseRepository)
+    private readonly MonthService _months;
+
+    public ExpenseController(IExpenseRepository expenseRepository, MonthService months)
     {
         _expenseRepository = expenseRepository;
+        _months = months;
     }
-    //HttpGet
+
     [HttpGet]
-    public IActionResult GetAllExpenses()
-    { 
-       var GetAllExpense = _expenseRepository.GetAllExpenses(User.GetUserId());
-        return Ok(GetAllExpense); 
+    public IActionResult GetAll()
+    {
+        return Ok(_expenseRepository.GetAllExpenses(User.GetUserId()));
     }
 
     [HttpGet("{id}")]
-    public IActionResult GetExpense(int id)
+    public IActionResult Get(int id)
     {
         Expense? expense = _expenseRepository.GetExpense(id, User.GetUserId());
         return expense == null ? NotFound() : Ok(expense);
     }
-    
-    //HttpPost & HttpPut
+
     [HttpPost]
-    public IActionResult CreateExpense(Expense expense)
+    public IActionResult Create(Expense expense)
     {
-        Expense newExpense = _expenseRepository.CreateExpense(expense, User.GetUserId());
-        return Ok(newExpense);
-        
+        if (Check.Expense(expense) is { } problem) return BadRequest(new { message = problem });
+
+        int userId = User.GetUserId();
+        expense.StartMonth = BudgetMonth.Current.ToString();
+        return Ok(_months.ChangePlan(userId, transaction => _expenseRepository.CreateExpense(expense, userId, transaction)));
     }
-    
+
     [HttpPut("{id}")]
-    public IActionResult UpdateExpense(int id, Expense expense)
+    public IActionResult Update(int id, Expense expense)
     {
+        if (Check.Expense(expense) is { } problem) return BadRequest(new { message = problem });
+
+        int userId = User.GetUserId();
         expense.ID = id;
-        Expense? updatedExpense = _expenseRepository.UpdateExpense(expense, User.GetUserId());
-        return updatedExpense == null ? NotFound() : Ok(updatedExpense);
+        Expense? updated = _months.ChangePlan(userId, transaction => _expenseRepository.UpdateExpense(expense, userId, transaction));
+        return updated == null ? NotFound() : Ok(updated);
     }
-    //HttpDelete
+
     [HttpDelete("{id}")]
-    public IActionResult DeleteExpense(int id)
+    public IActionResult Delete(int id)
     {
-        _expenseRepository.DeleteExpense(id, User.GetUserId());
+        int userId = User.GetUserId();
+        _months.ChangePlan(userId, transaction =>
+        {
+            _expenseRepository.DeleteExpense(id, userId, transaction);
+            return true;
+        });
         return NoContent();
     }
-    
-    
-    
 }

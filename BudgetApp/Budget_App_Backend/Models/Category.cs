@@ -1,4 +1,4 @@
-﻿namespace BudgetApp.Budget_App_Backend.Models
+namespace BudgetApp.Budget_App_Backend.Models
 {
     public enum ExpenseCategory
     {
@@ -17,7 +17,12 @@
         Internet,
         Phone,
         Education,
-        OtherExpense
+        OtherExpense,
+        Subscriptions,
+        Kids,
+        Medical,
+        DiningOut,
+        Clothing
     }
     public enum SavingCategory
     {

@@ -2,6 +2,7 @@ using System.Data;
 using BudgetApp.Budget_App_Backend.Models;
 using BudgetApp.Data;
 using BudgetApp.Repositories;
+using BudgetApp.Services;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.Sqlite;
@@ -47,15 +48,22 @@ public static class Program
             return;
         }
 
+        // On its own thread, so a slow USB drive doesn't delay the window.
+        Task backup = Task.Run(app.Services.GetRequiredService<BackupService>().BackUpIfDue);
+
         app.Start();
 
-        new PhotinoWindow()
+        PhotinoWindow window = new PhotinoWindow()
             .SetTitle("Budget Tracker")
             .SetUseOsDefaultSize(false)
-            .SetSize(1280, 850)
+            .SetSize(1320, 900)
             .Center()
-            .Load(new Uri(app.Urls.First()))
-            .WaitForClose(); // blocks here until the window is closed
+            .Load(new Uri(app.Urls.First()));
+
+        app.Services.GetRequiredService<FolderPicker>().Window = window;
+        window.WaitForClose(); // blocks here until the window is closed
+
+        backup.Wait(TimeSpan.FromSeconds(30)); // let a backup finish if the app is closed right away
 
         app.StopAsync().GetAwaiter().GetResult();
     }
@@ -81,6 +89,13 @@ public static class Program
         builder.Services.AddScoped<ISavingRepository, SavingRepository>();
         builder.Services.AddScoped<IBudgetRepository, BudgetRepository>();
         builder.Services.AddScoped<IUserRepository, UserRepository>();
+        builder.Services.AddScoped<IBillRepository, BillRepository>();
+        builder.Services.AddScoped<IPaycheckRepository, PaycheckRepository>();
+        builder.Services.AddScoped<IDepositRepository, DepositRepository>();
+        builder.Services.AddScoped<MonthService>();
+        builder.Services.AddScoped<BudgetSummaryService>();
+        builder.Services.AddSingleton<BackupService>();
+        builder.Services.AddSingleton<FolderPicker>();
         builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
 
         // Logins use a cookie the browser sends with every /api call.

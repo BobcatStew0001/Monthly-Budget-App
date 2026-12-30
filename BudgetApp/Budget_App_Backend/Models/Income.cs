@@ -1,10 +1,11 @@
-﻿namespace BudgetApp.Budget_App_Backend.Models;
+namespace BudgetApp.Budget_App_Backend.Models;
 
 public class Income: BudgetEntry
 {
     public IncomeCategory Category { get; set; }
-    public string Source { get; set; }
-    public string Date { get; set; }
+    public string? Source { get; set; }
+    // Any one payday. The app counts the others from it.
+    public string? Date { get; set; }
     
     public Income()
     {

@@ -1,60 +1,69 @@
-﻿using BudgetApp.Budget_App_Backend.Models;
+using BudgetApp.Budget_App_Backend.Models;
 using BudgetApp.Repositories;
+using BudgetApp.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace BudgetApp.Controllers;
+
+// The monthly plan for income sources. Every change also updates the current and later months.
 [ApiController]
 [Authorize]
 [Route("api/[controller]")]
-public class IncomeController:ControllerBase
+public class IncomeController : ControllerBase
 {
     private readonly IIncomeRepository _incomeRepository;
-    public IncomeController(IIncomeRepository incomeRepository)
+    private readonly MonthService _months;
+
+    public IncomeController(IIncomeRepository incomeRepository, MonthService months)
     {
         _incomeRepository = incomeRepository;
+        _months = months;
     }
-    //All Income
-    //Http Get 
+
     [HttpGet]
-    public IActionResult GetAllIncome()
-    { 
-        var incomes = _incomeRepository.GetAllIncome(User.GetUserId());
-        return Ok(incomes); 
+    public IActionResult GetAll()
+    {
+        return Ok(_incomeRepository.GetAllIncome(User.GetUserId()));
     }
 
     [HttpGet("{id}")]
-    public IActionResult GetIncome(int id)
+    public IActionResult Get(int id)
     {
         Income? income = _incomeRepository.GetIncome(id, User.GetUserId());
         return income == null ? NotFound() : Ok(income);
     }
-    
-    //New Income
+
     [HttpPost]
-    public IActionResult CreateIncome(Income income)
+    public IActionResult Create(Income income)
     {
-        Income newIncome = _incomeRepository.CreateIncome(income, User.GetUserId());
-        return Ok(newIncome);
-        
+        if (Check.Income(income) is { } problem) return BadRequest(new { message = problem });
+
+        int userId = User.GetUserId();
+        income.StartMonth = BudgetMonth.Current.ToString();
+        return Ok(_months.ChangePlan(userId, transaction => _incomeRepository.CreateIncome(income, userId, transaction)));
     }
-    //Update Income
-    
+
     [HttpPut("{id}")]
-    public IActionResult UpdateIncome(int id, Income income)
+    public IActionResult Update(int id, Income income)
     {
+        if (Check.Income(income) is { } problem) return BadRequest(new { message = problem });
+
+        int userId = User.GetUserId();
         income.ID = id;
-        Income? updatedIncome = _incomeRepository.UpdateIncome(income, User.GetUserId());
-        return updatedIncome == null ? NotFound() : Ok(updatedIncome);
+        Income? updated = _months.ChangePlan(userId, transaction => _incomeRepository.UpdateIncome(income, userId, transaction));
+        return updated == null ? NotFound() : Ok(updated);
     }
-    //Delete Income
+
     [HttpDelete("{id}")]
     public IActionResult Delete(int id)
     {
-        _incomeRepository.DeleteIncome(id, User.GetUserId());
+        int userId = User.GetUserId();
+        _months.ChangePlan(userId, transaction =>
+        {
+            _incomeRepository.DeleteIncome(id, userId, transaction);
+            return true;
+        });
         return NoContent();
     }
-
-
-
 }

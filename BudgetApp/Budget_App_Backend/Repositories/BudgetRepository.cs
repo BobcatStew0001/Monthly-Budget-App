@@ -1,5 +1,7 @@
 using System.Data;
+using BudgetApp.Services;
 using Dapper;
+
 namespace BudgetApp.Repositories;
 
 public class BudgetRepository : IBudgetRepository
@@ -10,24 +12,47 @@ public class BudgetRepository : IBudgetRepository
     {
         _connection = connection;
     }
-    public decimal TotalIncome(int userId)
+
+    public Dictionary<int, decimal> GetTargets(int userId, BudgetMonth month, string kind)
     {
-        return _connection.ExecuteScalar<decimal>("SELECT COALESCE(SUM(amount), 0) FROM incomes WHERE user_id=@UserId", new { UserId = userId });
+        return _connection.Query<(int SourceId, decimal Planned)>(
+                "SELECT source_id, planned FROM month_targets WHERE user_id=@UserId AND month=@Month AND kind=@Kind",
+                new { UserId = userId, Month = month.ToString(), Kind = kind })
+            .ToDictionary(row => row.SourceId, row => row.Planned);
     }
 
-    public decimal TotalExpense(int userId)
+    public Dictionary<int, decimal> SavedByGoal(int userId, BudgetMonth month)
     {
-        return _connection.ExecuteScalar<decimal>("SELECT COALESCE(SUM(amount), 0) FROM expenses WHERE user_id=@UserId", new { UserId = userId });
+        return _connection.Query<(int SavingId, decimal Total)>(
+                "SELECT saving_id, SUM(amount) FROM deposits " +
+                "WHERE user_id=@UserId AND date BETWEEN @First AND @Last GROUP BY saving_id",
+                new
+                {
+                    UserId = userId,
+                    First = Schedule.FormatDate(month.FirstDay),
+                    Last = Schedule.FormatDate(month.LastDay)
+                })
+            .ToDictionary(row => row.SavingId, row => Math.Round(row.Total, 2));
     }
 
-    public decimal TotalSavings(int userId)
+    public decimal? GetCarryover(int userId, BudgetMonth month)
     {
-        return _connection.ExecuteScalar<decimal>("SELECT COALESCE(SUM(amount), 0) FROM savings WHERE user_id=@UserId", new { UserId = userId });
-
+        return _connection.QueryFirstOrDefault<decimal?>(
+            "SELECT amount FROM carryovers WHERE user_id=@UserId AND month=@Month",
+            new { UserId = userId, Month = month.ToString() });
     }
 
-    public decimal Balance(int userId)
+    public void SetCarryover(int userId, BudgetMonth month, decimal amount)
     {
-        return TotalIncome(userId) - TotalExpense(userId) - TotalSavings(userId);
+        _connection.Execute(
+            "INSERT INTO carryovers (user_id, month, amount) VALUES (@UserId, @Month, @Amount) " +
+            "ON CONFLICT (user_id, month) DO UPDATE SET amount=excluded.amount",
+            new { UserId = userId, Month = month.ToString(), Amount = amount });
+    }
+
+    public void ClearCarryover(int userId, BudgetMonth month)
+    {
+        _connection.Execute("DELETE FROM carryovers WHERE user_id=@UserId AND month=@Month",
+            new { UserId = userId, Month = month.ToString() });
     }
 }
