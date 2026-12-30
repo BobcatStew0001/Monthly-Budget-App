@@ -19,3 +19,18 @@ yarn-error.log*
 # OS
 .DS_Store
 Thumbs.db
+
+# Local databases
+*.db
+*.sqlite
+*-journal
+*-wal
+*-shm
+
+# Backups and exports
+*.bak
+*.csv
+*.xlsx
+
+# JetBrains IDE
+.idea/
